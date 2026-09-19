@@ -1,5 +1,7 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {createAssistantMessageEventStream} from "@earendil-works/pi-ai";
+import type {LlmRuntimeRequest} from "../src/kernel/agent/runtime.js";
+import {IMAGE_UNAVAILABLE_NOTICE} from "../src/prompts/runtime/image-unavailable.js";
 import {PiAiRuntime} from "../src/integrations/providers/shared/runtime.js";
 import {Agent, stringToUserMessage, Thread} from "../src/index.js";
 
@@ -25,6 +27,34 @@ describe("PiAiRuntime", () => {
     vi.useRealTimers();
     mocks.completeSimple.mockReset();
     mocks.streamSimple.mockReset();
+  });
+
+  it.each(["complete", "stream"] as const)("omits empty user and tool images at the %s provider boundary", async mode => {
+    const valid = {type: "image" as const, data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC", mimeType: "image/png"};
+    const content = [
+      {type: "text" as const, text: "Keep this text"},
+      {type: "image" as const, data: "", mimeType: "image/jpeg"},
+      {type: "image" as const, data: " \n", mimeType: "image/png"},
+      valid,
+    ];
+    const request: LlmRuntimeRequest = {
+      providerName: "openai-codex", modelId: "gpt-6-astra",
+      context: {messages: [
+        {role: "user", content, timestamp: Date.now()},
+        {role: "toolResult", toolCallId: "call", toolName: "other_tool", isError: false, content, timestamp: Date.now()},
+      ]},
+    };
+    const original = structuredClone(request);
+    mocks.completeSimple.mockResolvedValue({role: "assistant", content: [], stopReason: "stop", timestamp: Date.now()});
+    await new PiAiRuntime()[mode](request);
+    const sent = (mode === "complete" ? mocks.completeSimple : mocks.streamSimple).mock.calls[0]?.[1];
+    for (const message of sent.messages) {
+      expect(message.content).toEqual([
+        content[0], {type: "text", text: IMAGE_UNAVAILABLE_NOTICE},
+        {type: "text", text: IMAGE_UNAVAILABLE_NOTICE}, valid,
+      ]);
+    }
+    expect(request).toEqual(original);
   });
 
   it("adds a hard timeout signal to provider completions", async () => {

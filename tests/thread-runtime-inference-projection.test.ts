@@ -1,3 +1,4 @@
+import {IMAGE_UNAVAILABLE_NOTICE} from "../src/prompts/runtime/image-unavailable.js";
 import {mkdtemp, rm, writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -476,7 +477,7 @@ describe("ThreadRuntimeCoordinator inference projection", () => {
     const screenshotPath = path.join(directory, "shot.png");
     await writeFile(
       screenshotPath,
-      Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO6p6WQAAAAASUVORK5CYII=", "base64"),
+      Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC", "base64"),
     );
 
     try {
@@ -597,7 +598,7 @@ describe("ThreadRuntimeCoordinator inference projection", () => {
     const screenshotPath = path.join(directory, "shot.png");
     await writeFile(
       screenshotPath,
-      Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO6p6WQAAAAASUVORK5CYII=", "base64"),
+      Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC", "base64"),
     );
 
     try {
@@ -739,6 +740,7 @@ describe("ThreadRuntimeCoordinator inference projection", () => {
       toolName: "view_media",
       content: [
         {type: "text", text: "Artifact was stored on disk"},
+        {type: "text", text: IMAGE_UNAVAILABLE_NOTICE},
       ],
     });
   });

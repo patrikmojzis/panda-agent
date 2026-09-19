@@ -2,6 +2,8 @@ import {readFile} from "node:fs/promises";
 
 import type {ToolResultMessage} from "@earendil-works/pi-ai";
 
+import {validateImageBytes} from "../../lib/image-validation.js";
+import {IMAGE_UNAVAILABLE_NOTICE} from "../../prompts/runtime/image-unavailable.js";
 import {readNonNegativeNumber, readPositiveInteger} from "../../lib/numbers.js";
 import {isRecord} from "../../lib/records.js";
 import {trimToNull} from "../../lib/strings.js";
@@ -106,61 +108,48 @@ export function stripToolArtifactInlineImages(
   };
 }
 
-function hasInlineImage(message: ToolResultMessage<JsonValue>): boolean {
-  return message.content.some((part) => part.type === "image");
-}
-
-async function buildImageContentBlock(path: string, mimeType: string): Promise<{
-  type: "image";
-  data: string;
-  mimeType: string;
-} | null> {
-  try {
-    const bytes = await readFile(path);
-    return {
-      type: "image",
-      data: bytes.toString("base64"),
-      mimeType,
-    };
-  } catch {
-    return null;
-  }
-}
-
 export async function rehydrateToolArtifactMessage(
   message: ToolResultMessage<JsonValue>,
 ): Promise<ToolResultMessage<JsonValue>> {
-  if (hasInlineImage(message)) {
-    return message;
+  const content: ToolResultMessage<JsonValue>["content"] = [];
+  let unavailable = false;
+  let hasImage = false;
+  let changed = false;
+  for (const part of message.content) {
+    if (part.type !== "image") {
+      content.push(part);
+      continue;
+    }
+    try {
+      const {mimeType} = await validateImageBytes(Buffer.from(part.data, "base64"));
+      content.push(mimeType === part.mimeType ? part : {...part, mimeType});
+      hasImage = true;
+      changed ||= mimeType !== part.mimeType;
+    } catch {
+      unavailable = true;
+      changed = true;
+    }
   }
 
   const artifact = readToolArtifact(message.details);
-  if (!artifact) {
-    return message;
+  const imagePath = artifact?.kind === "image"
+    ? artifact.storagePath ?? artifact.path
+    : artifact?.preview?.path;
+  if (!hasImage && imagePath) {
+    try {
+      const bytes = await readFile(imagePath);
+      const {mimeType} = await validateImageBytes(bytes);
+      content.push({type: "image", data: bytes.toString("base64"), mimeType});
+      unavailable = false;
+    } catch {
+      unavailable = true;
+    }
+    changed = true;
   }
-
-  const imageSource = artifact.kind === "image"
-    ? {path: artifact.storagePath ?? artifact.path, mimeType: artifact.mimeType}
-    : artifact.preview
-      ? {path: artifact.preview.path, mimeType: artifact.preview.mimeType}
-      : null;
-
-  if (!imageSource) {
-    return message;
+  if (unavailable && !content.some(part => part.type === "text" && part.text === IMAGE_UNAVAILABLE_NOTICE)) {
+    content.push({type: "text", text: IMAGE_UNAVAILABLE_NOTICE});
   }
-
-  const image = await buildImageContentBlock(imageSource.path, imageSource.mimeType);
-  if (!image) {
-    return message;
-  }
-
-  return {
-    ...message,
-    content: [
-      ...message.content,
-      image,
-    ],
-  };
+  return changed ? {...message, content} : message;
 }
 
 export function withArtifactDetails(

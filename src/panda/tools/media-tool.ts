@@ -16,6 +16,7 @@ import type {ToolResultPayload} from "../../kernel/agent/types.js";
 import type {JsonValue} from "../../lib/json.js";
 import type {DefaultAgentSessionContext} from "../../app/runtime/panda-session-context.js";
 import {resolveContextPath} from "../../app/runtime/panda-path-context.js";
+import {validateImageBytes} from "../../lib/image-validation.js";
 import {assertPathReadable} from "../../lib/fs.js";
 import {resolveToolArtifactMediaRoot} from "./artifact-paths.js";
 
@@ -42,7 +43,7 @@ async function writeDurablePdfPreview(
   previewSize: number,
   context: DefaultAgentSessionContext | undefined,
   env: NodeJS.ProcessEnv,
-): Promise<{path: string; bytes: Buffer}> {
+): Promise<{path: string; bytes: Buffer; width: number; height: number}> {
   const root = resolveToolArtifactMediaRoot({
     context,
     env,
@@ -58,35 +59,26 @@ async function writeDurablePdfPreview(
     .digest("hex");
   const destination = path.join(artifactDir, `${cacheKey}.png`);
   const bytes = await readFile(previewPath);
+  const metadata = await validateImageBytes(bytes);
   await writeFile(destination, bytes);
 
   return {
     path: destination,
     bytes,
+    width: metadata.width,
+    height: metadata.height,
   };
 }
 
-async function readImageMetadata(filePath: string): Promise<{ width?: number; height?: number }> {
-  try {
-    const { stdout } = await execFileAsync("sips", ["-g", "pixelWidth", "-g", "pixelHeight", filePath], {
-      encoding: "utf8",
-    });
-
-    const width = /pixelWidth:\s*(\d+)/.exec(stdout)?.[1];
-    const height = /pixelHeight:\s*(\d+)/.exec(stdout)?.[1];
-
-    return {
-      width: width ? Number.parseInt(width, 10) : undefined,
-      height: height ? Number.parseInt(height, 10) : undefined,
-    };
-  } catch {
-    return {};
-  }
-}
-
-async function imagePayload(filePath: string, originalPath: string, mimeType: string): Promise<ToolResultPayload> {
+async function imagePayload(filePath: string, originalPath: string): Promise<ToolResultPayload> {
   const bytes = await readFile(filePath);
-  const metadata = await readImageMetadata(filePath);
+  let metadata;
+  try {
+    metadata = await validateImageBytes(bytes);
+  } catch (error) {
+    throw new ToolError(`Unable to read image ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const {mimeType} = metadata;
 
   const details = withArtifactDetails({
     kind: "image",
@@ -153,7 +145,7 @@ async function pdfPayload(
     }
 
     const durablePreview = await writeDurablePdfPreview(previewPath, filePath, previewSize, context, env);
-    const metadata = await readImageMetadata(durablePreview.path);
+    const metadata = durablePreview;
 
     const details = withArtifactDetails({
       kind: "pdf",
@@ -251,7 +243,7 @@ export class MediaTool<TContext = DefaultAgentSessionContext> extends Tool<typeo
     const extension = path.extname(resolvedPath).toLowerCase();
     const mimeType = IMAGE_EXTENSIONS.get(extension);
     if (mimeType) {
-      return imagePayload(resolvedPath, args.path, mimeType);
+      return imagePayload(resolvedPath, args.path);
     }
 
     if (extension === ".pdf") {

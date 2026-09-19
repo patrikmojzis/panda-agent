@@ -4,8 +4,28 @@ import {cleanupSessionResources, type SimpleStreamOptions} from "@earendil-works
 import type {LlmRuntime, LlmRuntimeRequest} from "../../../kernel/agent/runtime.js";
 import {resolveProviderApiKey} from "./auth.js";
 import {resolveProviderModel} from "./model.js";
+import {IMAGE_UNAVAILABLE_NOTICE} from "../../../prompts/runtime/image-unavailable.js";
 
 const DEFAULT_MODEL_TIMEOUT_MS = 600_000;
+
+function providerContext(context: LlmRuntimeRequest["context"]): LlmRuntimeRequest["context"] {
+  return {
+    ...context,
+    messages: context.messages.map(message => {
+      if (message.role === "assistant" || typeof message.content === "string") return message;
+      const content = message.content.map(part => {
+        if (part.type !== "image") return part;
+        const data = part.data.replace(/\s/g, "");
+        const unpaddedLength = data.replace(/=+$/, "").length;
+        if (unpaddedLength >= 2 && unpaddedLength % 4 !== 1 && /^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+          return part;
+        }
+        return {type: "text" as const, text: IMAGE_UNAVAILABLE_NOTICE};
+      });
+      return {...message, content};
+    }),
+  };
+}
 
 function resolveModelTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.MODEL_TIMEOUT_MS?.trim();
@@ -65,7 +85,7 @@ export class PiAiRuntime implements LlmRuntime {
 
     let response;
     try {
-      response = await completeSimple(model, request.context, options);
+      response = await completeSimple(model, providerContext(request.context), options);
     } catch (error) {
       if (timeoutSignal.aborted && request.signal?.aborted !== true) {
         throw new Error(`Provider request timed out after ${timeoutMs}ms`, {cause: error});
@@ -80,7 +100,7 @@ export class PiAiRuntime implements LlmRuntime {
 
   stream(request: LlmRuntimeRequest) {
     const model = resolveProviderModel(request.providerName, request.modelId);
-    return streamSimple(model, request.context, buildRuntimeOptions(request));
+    return streamSimple(model, providerContext(request.context), buildRuntimeOptions(request));
   }
 }
 

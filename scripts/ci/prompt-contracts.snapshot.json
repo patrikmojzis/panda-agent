@@ -379,6 +379,12 @@
       "sha256": "52372a691db82b895a5e4476a25873acb43ab8af1981d126cb4018f155835f30"
     },
     {
+      "bytes": 147,
+      "lines": 1,
+      "path": "src/prompts/runtime/image-unavailable.ts",
+      "sha256": "000fdfb7ce8cb12d7815d5efb46ee7565216d9c5332ebd8a9b6612828e75f413"
+    },
+    {
       "bytes": 1128,
       "lines": 23,
       "path": "src/prompts/runtime/scheduled-commands.ts",

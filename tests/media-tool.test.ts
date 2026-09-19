@@ -9,7 +9,7 @@ import {Agent, type DefaultAgentSessionContext, MediaTool, RunContext, type Tool
 const macOnlyIt = process.platform === "darwin" ? it : it.skip;
 
 const ONE_PIXEL_PNG_BASE64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO6p6WQAAAAASUVORK5CYII=";
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC";
 
 const SIMPLE_PDF = `%PDF-1.4
 1 0 obj
@@ -104,6 +104,34 @@ describe("MediaTool", () => {
       });
     } finally {
       await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["empty", Buffer.alloc(0)],
+    ["HTML response", Buffer.from("<html>Access denied</html>")],
+    ["truncated PNG", Buffer.from(ONE_PIXEL_PNG_BASE64, "base64").subarray(0, 55)],
+    ["corrupt PNG with readable metadata", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO6p6WQAAAAASUVORK5CYII=", "base64")],
+  ])("rejects an %s image as a tool error", async (_label, bytes) => {
+    const workspace = await mkdtemp(path.join(tmpdir(), "runtime-media-invalid-"));
+    try {
+      await writeFile(path.join(workspace, "image.jpg"), bytes);
+      await expect(new MediaTool().run({path: "image.jpg"}, createRunContext({cwd: workspace})))
+        .rejects.toThrow("Unable to read image");
+    } finally {
+      await rm(workspace, {recursive: true, force: true});
+    }
+  });
+
+  it("uses the decoded MIME type when the file extension is wrong", async () => {
+    const workspace = await mkdtemp(path.join(tmpdir(), "runtime-media-mime-"));
+    try {
+      await writeFile(path.join(workspace, "image.jpg"), Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"));
+      const result = await new MediaTool().run({path: "image.jpg"}, createRunContext({cwd: workspace})) as ToolResultPayload;
+      expect(result.content[1]).toMatchObject({type: "image", mimeType: "image/png"});
+      expect(result.details).toMatchObject({artifact: {mimeType: "image/png", width: 1, height: 1}});
+    } finally {
+      await rm(workspace, {recursive: true, force: true});
     }
   });
 
