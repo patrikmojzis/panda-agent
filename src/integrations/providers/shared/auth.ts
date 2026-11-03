@@ -33,15 +33,24 @@ export function resolveOpenAICodexAuthFilePath(env: NodeJS.ProcessEnv = process.
   return path.join(resolveCodexHome(env), "auth.json");
 }
 
-export function resolveOpenAICodexOauthToken(options: {
+/** Resolve the token and account selector from the same credential snapshot. */
+export function resolveOpenAICodexOauthCredentials(options: {
   env?: NodeJS.ProcessEnv;
   authFilePath?: string;
-} = {}): string | null {
+} = {}): {token: string; accountId?: string} | null {
   const env = options.env ?? process.env;
 
   const token = trimToUndefined(env.OPENAI_OAUTH_TOKEN);
   if (token) {
-    return token;
+    let accountId: string | undefined;
+    try {
+      const payload: unknown = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"));
+      const claim = isRecord(payload) ? payload["https://api.openai.com/auth"] : undefined;
+      if (isRecord(claim) && typeof claim.chatgpt_account_id === "string") {
+        accountId = trimToUndefined(claim.chatgpt_account_id);
+      }
+    } catch { /* Opaque tokens have no local account selector. */ }
+    return {token, ...(accountId ? {accountId} : {})};
   }
 
   const authFilePath = options.authFilePath ?? resolveOpenAICodexAuthFilePath(env);
@@ -51,12 +60,24 @@ export function resolveOpenAICodexOauthToken(options: {
     if (!isRecord(authFile) || authFile.auth_mode !== "chatgpt" || !isRecord(authFile.tokens)) {
       return null;
     }
-    return typeof authFile.tokens.access_token === "string"
-      ? trimToUndefined(authFile.tokens.access_token) ?? null
-      : null;
+    const accessToken = typeof authFile.tokens.access_token === "string"
+      ? trimToUndefined(authFile.tokens.access_token)
+      : undefined;
+    if (!accessToken) return null;
+    const accountId = typeof authFile.tokens.account_id === "string"
+      ? trimToUndefined(authFile.tokens.account_id)
+      : undefined;
+    return {token: accessToken, ...(accountId ? {accountId} : {})};
   } catch {
     return null;
   }
+}
+
+export function resolveOpenAICodexOauthToken(options: {
+  env?: NodeJS.ProcessEnv;
+  authFilePath?: string;
+} = {}): string | null {
+  return resolveOpenAICodexOauthCredentials(options)?.token ?? null;
 }
 
 export function hasOpenAICodexOauthToken(options: {

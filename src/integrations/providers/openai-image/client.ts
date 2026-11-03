@@ -1,4 +1,6 @@
-import {resolveOpenAICodexOauthToken} from "../shared/auth.js";
+import {randomUUID} from "node:crypto";
+
+import {resolveOpenAICodexOauthCredentials} from "../shared/auth.js";
 import {readResponseError} from "../../../lib/http.js";
 import {isRecord} from "../../../lib/records.js";
 import {trimToNull} from "../../../lib/strings.js";
@@ -40,7 +42,6 @@ export interface GenerateOpenAIImageResult {
   provider: "openai";
   authKind: OpenAIImageAuthKind;
   model: string;
-  responsesModel?: string;
   images: readonly GeneratedOpenAIImage[];
 }
 
@@ -52,15 +53,13 @@ export interface OpenAIImageClientOptions {
 
 const OPENAI_IMAGE_BASE_URL = "https://api.openai.com/v1";
 const OPENAI_CODEX_IMAGE_BASE_URL = "https://chatgpt.com/backend-api/codex";
-const DEFAULT_CODEX_RESPONSES_MODEL = "gpt-5.5";
 const DEFAULT_TIMEOUT_MS = 420_000;
 const MAX_ERROR_CHARS = 4_000;
-const MAX_CODEX_IMAGE_SSE_BYTES = 64 * 1024 * 1024;
-const MAX_CODEX_IMAGE_SSE_EVENTS = 512;
-const MAX_CODEX_IMAGE_BASE64_CHARS = 64 * 1024 * 1024;
+const MAX_IMAGE_RESPONSE_BYTES = 64 * 1024 * 1024;
+const MAX_IMAGE_BASE64_CHARS = 64 * 1024 * 1024;
 
 type OpenAIImageAuth =
-  | { kind: "codex-oauth"; token: string }
+  | { kind: "codex-oauth"; token: string; accountId?: string }
   | { kind: "openai-api-key"; token: string };
 
 type OpenAIImageApiResponse = {
@@ -70,31 +69,6 @@ type OpenAIImageApiResponse = {
     revised_prompt?: string;
   }>;
 };
-
-type OpenAICodexImageGenerationEvent = {
-  type: string;
-  item?: {
-    type?: string;
-    result?: string;
-    revised_prompt?: string;
-  };
-  response?: {
-    output?: Array<{
-      type?: string;
-      result?: string;
-      revised_prompt?: string;
-    }>;
-  };
-  error?: {
-    code?: string;
-    message?: string;
-  };
-  message?: string;
-};
-
-function malformedCodexImageSse(message: string): Error {
-  return new Error(`OpenAI Codex image generation returned malformed SSE ${message}.`);
-}
 
 function malformedOpenAIImageApiResponse(): Error {
   return new Error("OpenAI image generation returned malformed response.");
@@ -109,9 +83,9 @@ function isOpenAIImageApiKeyFallbackAllowed(env: NodeJS.ProcessEnv = process.env
 }
 
 export function resolveOpenAIImageAuth(env: NodeJS.ProcessEnv = process.env): OpenAIImageAuth {
-  const codexToken = resolveOpenAICodexOauthToken({env});
-  if (codexToken) {
-    return {kind: "codex-oauth", token: codexToken};
+  const credentials = resolveOpenAICodexOauthCredentials({env});
+  if (credentials) {
+    return {kind: "codex-oauth", ...credentials};
   }
 
   const apiKey = trimToNull(env.OPENAI_API_KEY);
@@ -182,8 +156,8 @@ function toDataUrl(image: OpenAIImageInputImage): string {
 async function readResponseBodyText(response: Response): Promise<string> {
   if (!response.body) {
     const text = await response.text();
-    if (Buffer.byteLength(text, "utf8") > MAX_CODEX_IMAGE_SSE_BYTES) {
-      throw new Error("OpenAI Codex image generation response exceeded size limit.");
+    if (Buffer.byteLength(text, "utf8") > MAX_IMAGE_RESPONSE_BYTES) {
+      throw new Error("OpenAI image generation response exceeded size limit.");
     }
     return text;
   }
@@ -198,8 +172,9 @@ async function readResponseBodyText(response: Response): Promise<string> {
       const {value, done} = await reader.read();
       if (value) {
         byteLength += value.byteLength;
-        if (byteLength > MAX_CODEX_IMAGE_SSE_BYTES) {
-          throw new Error("OpenAI Codex image generation response exceeded size limit.");
+        if (byteLength > MAX_IMAGE_RESPONSE_BYTES) {
+          await reader.cancel();
+          throw new Error("OpenAI image generation response exceeded size limit.");
         }
         chunks.push(decoder.decode(value, {stream: !done}));
       }
@@ -216,25 +191,13 @@ async function readResponseBodyText(response: Response): Promise<string> {
   }
 }
 
-function parseCodexImageGenerationEvents(body: string): OpenAICodexImageGenerationEvent[] {
-  const events: OpenAICodexImageGenerationEvent[] = [];
-  for (const line of body.split(/\r?\n/)) {
-    if (!line.startsWith("data:")) {
-      continue;
-    }
-
-    const data = line.slice(5).trim();
-    if (!data || data === "[DONE]") {
-      continue;
-    }
-
-    events.push(parseCodexImageGenerationEvent(data));
-
-    if (events.length > MAX_CODEX_IMAGE_SSE_EVENTS) {
-      throw new Error("OpenAI Codex image generation response exceeded event limit.");
-    }
+async function readImageResponse(response: Response): Promise<unknown> {
+  const text = await readResponseBodyText(response);
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw malformedOpenAIImageApiResponse();
   }
-  return events;
 }
 
 function readOptionalStringField(
@@ -252,99 +215,8 @@ function readOptionalStringField(
   return value;
 }
 
-const malformedCodexImageEvent = () => malformedCodexImageSse("event");
-
-function parseCodexImageEntry(value: unknown): NonNullable<OpenAICodexImageGenerationEvent["item"]> {
-  if (!isRecord(value)) {
-    throw malformedCodexImageSse("event");
-  }
-  const type = readOptionalStringField(value, "type", malformedCodexImageEvent);
-  const result = readOptionalStringField(value, "result", malformedCodexImageEvent);
-  const revisedPrompt = readOptionalStringField(value, "revised_prompt", malformedCodexImageEvent);
-
-  return {
-    ...(type !== undefined ? {type} : {}),
-    ...(result !== undefined ? {result} : {}),
-    ...(revisedPrompt !== undefined ? {revised_prompt: revisedPrompt} : {}),
-  };
-}
-
-function parseCodexImageResponse(value: unknown): OpenAICodexImageGenerationEvent["response"] {
-  if (value === undefined || value === null) {
-    return undefined;
-  }
-  if (!isRecord(value)) {
-    throw malformedCodexImageSse("event");
-  }
-
-  const output = value.output;
-  if (output === undefined || output === null) {
-    return {};
-  }
-  if (!Array.isArray(output)) {
-    throw malformedCodexImageSse("event");
-  }
-  return {
-    output: output.map((entry) => parseCodexImageEntry(entry)),
-  };
-}
-
-function parseCodexImageError(value: unknown): OpenAICodexImageGenerationEvent["error"] {
-  if (value === undefined || value === null) {
-    return undefined;
-  }
-  if (!isRecord(value)) {
-    throw malformedCodexImageSse("event");
-  }
-  const code = readOptionalStringField(value, "code", malformedCodexImageEvent);
-  const message = readOptionalStringField(value, "message", malformedCodexImageEvent);
-
-  return {
-    ...(code !== undefined ? {code} : {}),
-    ...(message !== undefined ? {message} : {}),
-  };
-}
-
-function parseCodexImageGenerationEvent(data: string): OpenAICodexImageGenerationEvent {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(data) as unknown;
-  } catch {
-    throw malformedCodexImageSse("JSON");
-  }
-
-  if (!isRecord(parsed)) {
-    throw malformedCodexImageSse("event");
-  }
-
-  const type = trimToNull(readOptionalStringField(parsed, "type", malformedCodexImageEvent));
-  if (!type) {
-    throw malformedCodexImageSse("event");
-  }
-
-  const item = parsed.item === undefined || parsed.item === null ? undefined : parseCodexImageEntry(parsed.item);
-  const response = parseCodexImageResponse(parsed.response);
-  const error = parseCodexImageError(parsed.error);
-  const message = readOptionalStringField(parsed, "message", malformedCodexImageEvent);
-  return {
-    type,
-    ...(item ? {item} : {}),
-    ...(response ? {response} : {}),
-    ...(error ? {error} : {}),
-    ...(message !== undefined ? {message} : {}),
-  };
-}
-
-function decodeCodexImagePayload(payload: string): Buffer {
-  return decodeImagePayload(payload, "OpenAI Codex image generation");
-}
-
-function decodeOpenAIImageApiPayload(payload: string): Buffer {
-  return decodeImagePayload(payload, "OpenAI image generation");
-}
-
 function decodeImagePayload(payload: string, label: string): Buffer {
-  if (payload.length > MAX_CODEX_IMAGE_BASE64_CHARS) {
+  if (payload.length > MAX_IMAGE_BASE64_CHARS) {
     throw new Error(`${label} result exceeded size limit.`);
   }
 
@@ -357,56 +229,6 @@ function decodeImagePayload(payload: string, label: string): Buffer {
   }
 
   return buffer;
-}
-
-function codexEntryToImage(
-  entry: {result?: string; revised_prompt?: string},
-  index: number,
-  outputFormat: OpenAIImageOutputFormat,
-): GeneratedOpenAIImage | null {
-  if (!entry.result) {
-    return null;
-  }
-
-  const output = resolveOpenAIImageMime(outputFormat);
-  return {
-    buffer: decodeCodexImagePayload(entry.result),
-    mimeType: output.mimeType,
-    fileName: `image-${index + 1}.${output.extension}`,
-    ...(entry.revised_prompt ? {revisedPrompt: entry.revised_prompt} : {}),
-  };
-}
-
-function parseCodexImageGenerationResult(
-  body: string,
-  outputFormat: OpenAIImageOutputFormat,
-): readonly GeneratedOpenAIImage[] {
-  const events = parseCodexImageGenerationEvents(body);
-  const failure = events.find((event) => event.type === "response.failed" || event.type === "error");
-  if (failure) {
-    const message =
-      failure.error?.message
-      ?? failure.message
-      ?? (failure.error?.code ? `OpenAI Codex image generation failed (${failure.error.code})` : "");
-    throw new Error(message || "OpenAI Codex image generation failed.");
-  }
-
-  const completedResponse = events.find((event) => event.type === "response.completed");
-  const outputItemImages = events
-    .filter((event) =>
-      event.type === "response.output_item.done"
-      && event.item?.type === "image_generation_call"
-      && typeof event.item.result === "string"
-      && event.item.result.length > 0)
-    .map((event, index) => event.item ? codexEntryToImage(event.item, index, outputFormat) : null)
-    .filter((image): image is GeneratedOpenAIImage => image !== null);
-
-  const completedOutputImages = (completedResponse?.response?.output ?? [])
-    .filter((entry) => entry.type === "image_generation_call")
-    .map((entry, index) => codexEntryToImage(entry, index, outputFormat))
-    .filter((image): image is GeneratedOpenAIImage => image !== null);
-
-  return outputItemImages.length > 0 ? outputItemImages : completedOutputImages;
 }
 
 async function fetchImageUrl(params: {
@@ -440,7 +262,7 @@ async function parseOpenAIImageApiResponse(params: {
   for (const [index, entry] of (payload.data ?? []).entries()) {
     if (entry.b64_json) {
       images.push({
-        buffer: decodeOpenAIImageApiPayload(entry.b64_json),
+        buffer: decodeImagePayload(entry.b64_json, "OpenAI image generation"),
         mimeType: output.mimeType,
         fileName: `image-${index + 1}.${output.extension}`,
         ...(entry.revised_prompt ? {revisedPrompt: entry.revised_prompt} : {}),
@@ -516,7 +338,7 @@ export class OpenAIImageClient {
 
     try {
       if (auth.kind === "codex-oauth") {
-        return await this.generateViaCodex(request, auth.token, signal);
+        return await this.generateViaCodex(request, auth, signal);
       }
 
       return await this.generateViaImagesApi(request, auth.token, signal);
@@ -533,64 +355,43 @@ export class OpenAIImageClient {
 
   private async generateViaCodex(
     request: GenerateOpenAIImageRequest,
-    token: string,
+    auth: Extract<OpenAIImageAuth, {kind: "codex-oauth"}>,
     signal: AbortSignal,
   ): Promise<GenerateOpenAIImageResult> {
-    const responsesModel = trimToNull(this.env.PANDA_IMAGE_CODEX_RESPONSES_MODEL) ?? DEFAULT_CODEX_RESPONSES_MODEL;
-    const inputImages = request.images ?? [];
-    const content: Array<Record<string, unknown>> = [
-      {type: "input_text", text: request.prompt},
-      ...inputImages.map((image) => ({
-        type: "input_image",
-        image_url: toDataUrl(image),
-        detail: "auto",
-      })),
-    ];
-
-    const images: GeneratedOpenAIImage[] = [];
-    for (let index = 0; index < request.count; index += 1) {
-      const response = await this.fetchImpl(`${OPENAI_CODEX_IMAGE_BASE_URL}/responses`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "text/event-stream",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: responsesModel,
-          input: [{
-            role: "user",
-            content,
-          }],
-          instructions: "You are an image generation assistant.",
-          tools: [{
-            type: "image_generation",
-            model: request.model,
-            size: request.size,
-            quality: request.quality,
-            output_format: request.outputFormat,
-            background: request.background,
-            moderation: request.moderation,
-            ...(request.outputCompression !== undefined ? {output_compression: request.outputCompression} : {}),
-          }],
-          tool_choice: {type: "image_generation"},
-          stream: true,
-          store: false,
-        }),
-        signal,
-      });
-
-      await assertOk(response, "OpenAI Codex image generation failed");
-      images.push(...parseCodexImageGenerationResult(await readResponseBodyText(response), request.outputFormat));
+    // Codex's typed Images contract exposes PNG output and default moderation.
+    if (request.outputFormat !== "png" || request.outputCompression !== undefined || request.moderation !== "auto") {
+      throw new Error("Codex OAuth images require --format png, --moderation auto and no --compression; these controls require the OpenAI API-key route.");
     }
-
-    return {
-      provider: "openai",
-      authKind: "codex-oauth",
-      model: request.model,
-      responsesModel,
-      images,
-    };
+    const isEdit = (request.images?.length ?? 0) > 0;
+    const response = await this.fetchImpl(`${OPENAI_CODEX_IMAGE_BASE_URL}/images/${isEdit ? "edits" : "generations"}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${auth.token}`,
+        ...(auth.accountId ? {"ChatGPT-Account-Id": auth.accountId} : {}),
+        "Content-Type": "application/json",
+        "x-codex-image-turn-id": randomUUID(),
+        originator: "panda",
+      },
+      body: JSON.stringify({
+        model: request.model,
+        prompt: request.prompt,
+        n: request.count,
+        size: request.size,
+        quality: request.quality,
+        background: request.background,
+        ...(isEdit ? {images: (request.images ?? []).map((image) => ({image_url: toDataUrl(image)}))} : {}),
+      }),
+      signal,
+    });
+    await assertOk(response, isEdit ? "OpenAI Codex image edit failed" : "OpenAI Codex image generation failed");
+    const payload = await readImageResponse(response);
+    if (!isRecord(payload) || !Number.isSafeInteger(payload.created) || Number(payload.created) < 0
+      || !Array.isArray(payload.data) || payload.data.length === 0
+      || payload.data.some((entry) => !isRecord(entry) || typeof entry.b64_json !== "string" || !entry.b64_json)) {
+      throw malformedOpenAIImageApiResponse();
+    }
+    const images = await parseOpenAIImageApiResponse({payload, outputFormat: "png", fetchImpl: this.fetchImpl, signal});
+    return {provider: "openai", authKind: "codex-oauth", model: request.model, images};
   }
 
   private async generateViaImagesApi(
@@ -643,7 +444,7 @@ export class OpenAIImageClient {
     }
 
     await assertOk(response, isEdit ? "OpenAI image edit failed" : "OpenAI image generation failed");
-    const payload = await response.json() as unknown;
+    const payload = await readImageResponse(response);
     const images = await parseOpenAIImageApiResponse({
       payload,
       outputFormat: request.outputFormat,

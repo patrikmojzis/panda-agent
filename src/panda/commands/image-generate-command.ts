@@ -75,11 +75,11 @@ export const imageGenerateInputSchema = z.object({
   model: z.string().trim().min(1).optional().describe("Image model. Defaults to gpt-image-2."),
   size: sizeSchema.optional().describe("Output size, for example auto, 1024x1024, 1536x1024, or 1024x1536."),
   quality: qualitySchema.optional().describe("Image quality."),
-  outputFormat: outputFormatSchema.optional().describe("Output image format."),
+  outputFormat: outputFormatSchema.optional().describe("Output image format. Codex OAuth supports png only."),
   outputCompression: z.number().int().min(0).max(100).optional()
-    .describe("Compression for jpeg or webp output."),
+    .describe("Compression for jpeg or webp output; requires OpenAI API-key authentication."),
   background: backgroundSchema.optional().describe("Output background behavior."),
-  moderation: moderationSchema.optional().describe("Moderation strictness."),
+  moderation: moderationSchema.optional().describe("Moderation strictness. Codex OAuth supports auto only."),
   count: z.number().int().min(1).max(MAX_IMAGE_RESULTS).optional().describe("Number of images to generate."),
 });
 
@@ -179,14 +179,14 @@ export const imageGenerateCommandDescriptor: CommandDescriptor = {
     },
     {
       name: "format",
-      description: "Output image format.",
+      description: "Output image format. Codex OAuth supports png only.",
       valueType: "string",
       valueName: "png|jpeg|webp",
       enumValues: ["png", "jpeg", "webp"],
     },
     {
       name: "compression",
-      description: "Compression for jpeg or webp output, 0-100.",
+      description: "Compression for jpeg or webp output, 0-100. Requires OpenAI API-key authentication.",
       valueType: "number",
       valueName: "0-100",
     },
@@ -199,7 +199,7 @@ export const imageGenerateCommandDescriptor: CommandDescriptor = {
     },
     {
       name: "moderation",
-      description: "Moderation strictness.",
+      description: "Moderation strictness. Codex OAuth supports auto only.",
       valueType: "string",
       valueName: "low|auto",
       enumValues: ["low", "auto"],
@@ -354,7 +354,6 @@ async function runImageGeneration(params: {
     provider: generated.provider,
     authKind: generated.authKind,
     model: generated.model,
-    ...(generated.responsesModel ? {responsesModel: generated.responsesModel} : {}),
     settings,
     promptHash: promptHash(params.args.prompt),
     promptChars: params.args.prompt.length,
