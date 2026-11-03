@@ -18,7 +18,11 @@ vi.mock("@earendil-works/pi-ai/compat", async (importOriginal) => {
   } satisfies typeof actual;
 });
 
-describe("Astra provider requests", () => {
+describe.each([
+  ["gpt-6-astra", 0.001, 0.0005],
+  ["gpt-6.1-sol", 0.0002, 0.0001],
+  ["gpt-6.1-terra", 0.0001, 0.00005],
+] as const)("%s provider requests", (modelId, inputCost, outputCost) => {
   afterEach(() => {
     closePiAiRuntimeResources();
     vi.unstubAllGlobals();
@@ -62,7 +66,7 @@ describe("Astra provider requests", () => {
 
           const runtime = new PiAiRuntime();
           const request = {
-            providerName, modelId: "gpt-6-astra", thinking, temperature: 0.7,
+            providerName, modelId, thinking, temperature: 0.7,
             context: {
               messages: [],
               tools: [{name: "lookup", description: "Look up a query", parameters: {
@@ -75,16 +79,17 @@ describe("Astra provider requests", () => {
             : await runtime.stream(request).result();
 
           expect(payloads).toEqual([expect.objectContaining({
-            model: "gpt-6-astra",
+            model: modelId,
             reasoning: expect.objectContaining({effort: !thinking || thinking === "minimal" ? "low" : thinking}),
             tools: [expect.objectContaining({type: "function", name: "lookup"})],
           })]);
           expect(payloads[0]).not.toHaveProperty("temperature");
           expect(response).toMatchObject({
-            model: "gpt-6-astra", provider: providerName, stopReason: "toolUse",
+            model: modelId, provider: providerName, stopReason: "toolUse",
             content: [expect.objectContaining({type: "toolCall", name: "lookup", arguments: {query: "hello"}})],
-            usage: {cost: {input: 0.001, output: 0.0005, total: 0.0015}},
           });
+          expect(response.usage.cost.input).toBeCloseTo(inputCost, 10);
+          expect(response.usage.cost.output).toBeCloseTo(outputCost, 10);
         },
       );
     }

@@ -478,7 +478,7 @@ PANDA_GATEWAY_EDGE_SUBNET=172.31.94.0/24
 GATEWAY_HOST=0.0.0.0
 GATEWAY_PORT=8094
 GATEWAY_IP_ALLOWLIST=203.0.113.10/32
-GATEWAY_GUARD_MODEL=openai-codex/gpt-5.5
+GATEWAY_GUARD_MODEL=openai-codex/gpt-6.1-terra
 ```
 
 `docker-stack.sh` sets `GATEWAY_TRUSTED_PROXY_IPS` to `PANDA_GATEWAY_EDGE_SUBNET` when it is not explicit. Keep the allowlist on the real client IPs; Caddy replaces `X-Forwarded-For` with `{remote_host}` before proxying.
@@ -499,7 +499,7 @@ public Caddy edge:
 PANDA_TAILNET_SERVE_ENABLED=true
 PANDA_GATEWAY_BASE_URL=https://mac-mini.your-tailnet.ts.net/gateway
 GATEWAY_IP_ALLOWLIST=100.64.0.0/10,127.0.0.1/32,::1/128
-GATEWAY_GUARD_MODEL=openai-codex/gpt-5.5
+GATEWAY_GUARD_MODEL=openai-codex/gpt-6.1-terra
 ```
 
 Then run:

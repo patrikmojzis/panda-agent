@@ -57,9 +57,9 @@ function buildRuntimeOptions(request: LlmRuntimeRequest): SimpleStreamOptions {
     runtimeOptions.reasoning = request.thinking;
   }
 
-  if (request.modelId === "gpt-6-astra"
+  if (["gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra"].includes(request.modelId)
     && (request.providerName === "openai" || request.providerName === "openai-codex")) {
-    // Astra rejects temperature and reasoning below low, including pi-ai's API default of none.
+    // Use a supported reasoning floor and omit sampling controls for GPT-6 reasoning calls.
     delete runtimeOptions.temperature;
     runtimeOptions.reasoning = !request.thinking || request.thinking === "minimal" ? "low" : request.thinking;
   }

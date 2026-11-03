@@ -39,9 +39,9 @@ describe("model selector", () => {
     });
 
     expect(resolveModelSelector("gpt")).toEqual({
-      canonical: "openai-codex/gpt-5.5",
+      canonical: "openai-codex/gpt-6-astra",
       providerName: "openai-codex",
-      modelId: "gpt-5.5",
+      modelId: "gpt-6-astra",
     });
 
     expect(resolveModelSelector("opus")).toEqual({
@@ -72,7 +72,7 @@ describe("model selector", () => {
   it("resolves the default selector from DEFAULT_MODEL and auth heuristics", () => {
     expect(resolveDefaultAgentModelSelector({
       DEFAULT_MODEL: "gpt",
-    })).toBe("openai-codex/gpt-5.5");
+    })).toBe("openai-codex/gpt-6-astra");
 
     expect(resolveDefaultAgentModelSelector({
       ANTHROPIC_AUTH_TOKEN: "anthropic-oauth-token",
@@ -81,8 +81,8 @@ describe("model selector", () => {
 
     expect(resolveDefaultAgentModelSelector({
       OPENAI_OAUTH_TOKEN: "codex-oauth-token",
-      OPENAI_CODEX_MODEL: "gpt-5.5",
-    })).toBe("openai-codex/gpt-5.5");
+      OPENAI_CODEX_MODEL: "gpt-6-astra",
+    })).toBe("openai-codex/gpt-6-astra");
 
     expect(resolveDefaultAgentModelSelector({
       ANTHROPIC_API_KEY: "anthropic-api-key",
@@ -158,6 +158,11 @@ describe("model selector", () => {
     });
   });
 
+  it.each(["gpt-6.1-sol", "gpt-6.1-terra"] as const)("resolves current model %s for both OpenAI transports", modelId => {
+    expect(resolveProviderModel("openai", modelId)).toMatchObject({id: modelId, api: "openai-responses", contextWindow: 1_050_000});
+    expect(resolveProviderModel("openai-codex", modelId)).toMatchObject({id: modelId, api: "openai-codex-responses", contextWindow: 500_000});
+  });
+
   it("resolves the pi-ai Kimi Code K3 catalog model", () => {
     expect(resolveModelSelector("kimi-coding/k3")).toEqual({
       canonical: "kimi-coding/k3",
@@ -190,6 +195,7 @@ describe("model selector", () => {
   });
 
   it("throws a configuration error for unknown model ids", () => {
+    expect(() => resolveProviderModel("openai", "constructor")).toThrowError(ConfigurationError);
     expect(() => resolveProviderModel("openai", "gpt-not-real")).toThrowError(ConfigurationError);
     expect(() => resolveProviderModel("openai", "gpt-not-real")).toThrowError(
       'Unknown model "gpt-not-real" for provider "openai".',

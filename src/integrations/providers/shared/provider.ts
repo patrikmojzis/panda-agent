@@ -22,14 +22,14 @@ const PROVIDER_CONFIGS = {
     runtimeProvider: "openai",
     authKind: "openai-api-key",
     defaultModelEnvVar: "OPENAI_MODEL",
-    defaultModel: "gpt-5.4",
+    defaultModel: "gpt-6-astra",
     missingApiKeyMessage: "Missing OPENAI_API_KEY.",
   },
   "openai-codex": {
     runtimeProvider: "openai-codex",
     authKind: "openai-codex-oauth",
     defaultModelEnvVar: "OPENAI_CODEX_MODEL",
-    defaultModel: "gpt-5.4",
+    defaultModel: "gpt-6-astra",
     missingApiKeyMessage: "Missing OpenAI Codex OAuth token. Run `codex login` or set OPENAI_OAUTH_TOKEN.",
   },
   anthropic: {

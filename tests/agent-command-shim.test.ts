@@ -6146,7 +6146,7 @@ printf '{"ok":true,"output":%s}\\n' "$body"
       "--tool-group",
       "core",
       "--model",
-      "openai-codex/gpt-5.5",
+      "openai-codex/gpt-6-astra",
       "--thinking",
       "high",
       "--disabled",
@@ -6160,7 +6160,7 @@ printf '{"ok":true,"output":%s}\\n' "$body"
       agentKey: "panda",
       description: "Review code.",
       toolGroups: ["core"],
-      model: "openai-codex/gpt-5.5",
+      model: "openai-codex/gpt-6-astra",
       thinking: "high",
       enabled: false,
     });

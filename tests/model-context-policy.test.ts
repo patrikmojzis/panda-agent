@@ -104,6 +104,17 @@ describe("model context policy", () => {
     });
   });
 
+  it.each([
+    ["openai-codex/gpt-6-astra", 272_000, 200_000],
+    ["openai-codex/gpt-6.1-sol", 500_000, 340_000],
+    ["openai-codex/gpt-6.1-terra", 500_000, 340_000],
+    ["openai/gpt-6-astra", 1_050_000, 272_000],
+    ["openai/gpt-6.1-sol", 1_050_000, 272_000],
+    ["openai/gpt-6.1-terra", 1_050_000, 272_000],
+  ])("uses the provider-specific window for %s", (model, hardWindow, operatingWindow) => {
+    expect(resolveModelRuntimeBudget(String(model))).toMatchObject({hardWindow, operatingWindow});
+  });
+
   it("computes compact trigger tokens from the configured percentage", () => {
     expect(getCompactTriggerTokens({
       operatingWindow: 200_000,

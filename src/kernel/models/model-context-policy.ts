@@ -33,6 +33,30 @@ export const DEFAULT_MODEL_CONTEXT_POLICY: ModelContextPolicy = {
 
 export const MODEL_CONTEXT_POLICY_RULES: readonly ModelContextPolicyRule[] = [
   {
+    kind: "exact",
+    match: "gpt-6-astra",
+    providerName: "openai-codex",
+    hardWindow: 272_000,
+    operatingWindow: 200_000,
+    compactAtPercent: 90,
+  },
+  ...["gpt-6.1-sol", "gpt-6.1-terra"].map((match): ModelContextPolicyRule => ({
+    kind: "exact",
+    match,
+    providerName: "openai-codex",
+    hardWindow: 500_000,
+    operatingWindow: 340_000,
+    compactAtPercent: 90,
+  })),
+  {
+    kind: "prefix",
+    match: "gpt-6",
+    providerName: "openai",
+    hardWindow: 1_050_000,
+    operatingWindow: 272_000,
+    compactAtPercent: 90,
+  },
+  {
     kind: "prefix",
     match: "gpt-5.6",
     providerName: "openai-codex",
