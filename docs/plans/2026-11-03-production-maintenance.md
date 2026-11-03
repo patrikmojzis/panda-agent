@@ -72,3 +72,10 @@ only `close_range` or `openat2` did not. `faccessat2` checks file access and is
 already permitted by the current Moby default policy. The fix adds only that
 syscall next to `faccessat`; default denial, non-root execution and Chromium
 sandboxing remain enabled. No unconfined production workaround was used.
+
+Starting the full Node runtime then exposed a second policy compatibility issue:
+libc's thread creation uses `clone3` and needs `ENOSYS` to fall back to `clone`.
+The profile now returns errno 38 for `clone3`, matching the
+[Moby default policy](https://github.com/moby/profiles/blob/main/seccomp/default.json).
+It does not permit `clone3`. An isolated real Node threadpool call verified the
+fallback; `/bin/true` alone had not exercised it.

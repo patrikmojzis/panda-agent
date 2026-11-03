@@ -130,6 +130,11 @@ describe("Dockerfile targets", () => {
     const policy = JSON.parse(await readFile(path.join(repoRoot, "assets/playwright-seccomp-profile.json"), "utf8"));
     expect(policy.defaultAction).toBe("SCMP_ACT_ERRNO");
     expect(policy.syscalls).toContainEqual(expect.objectContaining({
+      names: ["clone3"], action: "SCMP_ACT_ERRNO", errnoRet: 38,
+    }));
+    expect(policy.syscalls.filter((rule: {action: string; names: string[]}) => rule.action === "SCMP_ACT_ALLOW")
+      .flatMap((rule: {names: string[]}) => rule.names)).not.toContain("clone3");
+    expect(policy.syscalls).toContainEqual(expect.objectContaining({
       action: "SCMP_ACT_ALLOW",
       names: expect.arrayContaining(["faccessat", "faccessat2"]),
     }));

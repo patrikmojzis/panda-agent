@@ -51,6 +51,13 @@
   ],
   "syscalls": [
     {
+      "names": ["clone3"],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 38,
+      "comment": "Let libc fall back to the permitted clone syscall without allowing clone3.",
+      "excludes": {"caps": ["CAP_SYS_ADMIN"]}
+    },
+    {
       "comment": "Allow create user namespaces",
       "names": [
         "clone",
