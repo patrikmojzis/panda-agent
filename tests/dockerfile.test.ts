@@ -35,6 +35,13 @@ function parseDockerStages(dockerfile: string): Map<string, DockerStage> {
 }
 
 describe("Dockerfile targets", () => {
+  it("ships browser binaries matching the installed Playwright client", async () => {
+    const dockerfile = await readFile(dockerfilePath, "utf8");
+    const playwright = JSON.parse(await readFile(path.join(repoRoot, "node_modules/playwright-core/package.json"), "utf8"));
+    expect(dockerfile.match(/^ARG PLAYWRIGHT_VERSION=(.+)$/m)?.[1]).toBe(playwright.version);
+    expect(parseDockerStages(dockerfile).get("browser-runner")?.base).toBe("mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble");
+  });
+
   it("keeps default app image and bash runner targets on separate CMD defaults", async () => {
     const stages = parseDockerStages(await readFile(dockerfilePath, "utf8"));
 

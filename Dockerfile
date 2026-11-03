@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-ARG PLAYWRIGHT_VERSION=1.59.1
+ARG PLAYWRIGHT_VERSION=1.64.1
 ARG UBUNTU_MIRROR=http://mirrors.digitalocean.com/ubuntu
 
 FROM ubuntu:24.04 AS node-base
