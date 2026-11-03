@@ -1437,8 +1437,8 @@ export class ThreadRuntimeCoordinator {
             });
           }
         } catch (error) {
-          const isRecoverableOverflow = error instanceof ProviderRuntimeError
-            && error.failureKind === "provider_context_overflow"
+          const isRecoverableOverflow = (error instanceof ContextWindowExceededError
+            || (error instanceof ProviderRuntimeError && error.failureKind === "provider_context_overflow"))
             && !overflowRecoveryAttemptedThisRun;
           if (!isRecoverableOverflow) {
             throw error;

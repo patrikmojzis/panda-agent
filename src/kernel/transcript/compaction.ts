@@ -9,7 +9,7 @@ import {stringToUserMessage} from "../agent/helpers/input.js";
 import {joinMessageTextParts} from "../agent/helpers/message-text.js";
 import {resolveModelRuntimeBudget} from "../models/model-context-policy.js";
 import {resolveModelSelector} from "../models/model-selector.js";
-import {COMPACT_PRESERVED_REQUEST_PREFIX, renderCompactionPrompt} from "../../prompts/runtime/compaction.js";
+import {COMPACT_EXCERPT_HEADER, COMPACT_EXCERPT_OMISSION, COMPACT_PRESERVED_REQUEST_PREFIX, renderCompactOmittedRecords, renderCompactionPrompt} from "../../prompts/runtime/compaction.js";
 import {readMissingApiKeyMessage} from "../../integrations/providers/shared/missing-api-key.js";
 import type {LlmRuntime} from "../agent/runtime.js";
 import {estimateReplayMessageTokens, estimateVisibleMessageTokens} from "./token-estimation.js";
@@ -275,14 +275,55 @@ function renderRecordBody(record: ThreadMessageRecord): string {
 
 export function formatTranscriptForCompaction(
   transcript: readonly ThreadMessageRecord[],
+  maxChars?: number,
 ): string {
-  return transcript.map((record) => {
+  const renderRecord = (record: ThreadMessageRecord, limit?: number): string => {
     const label = isCompactBoundaryRecord(record)
       ? "prior_compact_summary"
       : `${record.message.role} source=${record.source}`;
     const body = renderRecordBody(record) || "(empty)";
-    return `[${record.sequence}] ${label}\n${body}`;
-  }).join("\n\n");
+    const text = `[${record.sequence}] ${label}\n${body}`;
+    if (limit === undefined || text.length <= limit) return text;
+    const notice = COMPACT_EXCERPT_OMISSION;
+    const kept = Math.max(0, limit - notice.length);
+    if (kept === 0) return notice.slice(0, Math.max(0, limit));
+    const tail = Math.floor(kept / 2);
+    return text.slice(0, Math.ceil(kept / 2)) + notice + (tail ? text.slice(-tail) : "");
+  };
+  if (maxChars === undefined) return transcript.map((record) => renderRecord(record)).join("\n\n");
+
+  const complete: string[] = [];
+  let completeChars = 0;
+  for (const record of transcript) {
+    const text = renderRecord(record);
+    completeChars += text.length + (complete.length ? 2 : 0);
+    if (completeChars > maxChars) break;
+    complete.push(text);
+  }
+  if (complete.length === transcript.length) return complete.join("\n\n");
+
+  const header = COMPACT_EXCERPT_HEADER;
+  if (maxChars <= header.length) return header.slice(0, Math.max(0, maxChars));
+  let remaining = maxChars - header.length;
+  const sections: string[] = [];
+  const checkpoint = transcript.find(isCompactBoundaryRecord);
+  if (checkpoint) {
+    const rendered = renderRecord(checkpoint, Math.floor(remaining / 4));
+    sections.push(rendered);
+    remaining -= rendered.length + 2;
+  }
+  const ordinary = transcript.filter((record) => record !== checkpoint);
+  // Keep record boundaries visible even when a very old backlog exceeds the request budget.
+  const capacity = Math.max(1, Math.floor((remaining - 100) / 256));
+  const selected = ordinary.slice(-capacity);
+  if (selected.length < ordinary.length) {
+    const notice = renderCompactOmittedRecords(ordinary.length - selected.length);
+    sections.push(notice);
+    remaining -= notice.length + 2;
+  }
+  const perRecord = Math.floor(remaining / Math.max(1, selected.length)) - 2;
+  sections.push(...selected.map((record) => renderRecord(record, perRecord)));
+  return header + sections.join("\n\n");
 }
 
 export function getCompactPrompt(customInstructions?: string, maxSummaryTokens?: number): string {
@@ -497,9 +538,18 @@ export async function compactThread(options: CompactThreadOptions): Promise<Comp
     activeTranscript,
     activeTranscriptTokens: tokensBefore,
   });
-  const split = options.allowPartialTurn
+  const runtimeBudget = resolveModelRuntimeBudget(options.model);
+  let split = options.allowPartialTurn
     ? splitLongTurnForCompaction(activeTranscript, options.preservedRequest) ?? splitTranscriptForCompaction(activeTranscript)
     : splitTranscriptForCompaction(activeTranscript);
+  if (options.trigger === "auto") {
+    // Large repeated wakes can make six recent turns larger than the entire model window.
+    // Summarize more old turns before giving up, but always retain the latest input verbatim.
+    for (let turns = DEFAULT_COMPACT_PRESERVED_USER_TURNS - 1; turns >= 1; turns--) {
+      if (split && estimateTranscriptTokens(split.preservedTail, {replayToolArtifacts: true}) < runtimeBudget.operatingWindow) break;
+      split = splitTranscriptForCompaction(activeTranscript, turns) ?? split;
+    }
+  }
   if (!split) {
     if (options.trigger === "auto") {
       throw new CompactThreadError("Not enough older context to compact while preserving the recent turns.", {
@@ -512,7 +562,8 @@ export async function compactThread(options: CompactThreadOptions): Promise<Comp
     return null;
   }
 
-  const compactionInput = formatTranscriptForCompaction(split.summaryRecords).trim();
+  // Reserve half the operating window for instructions and the summary response.
+  const compactionInput = formatTranscriptForCompaction(split.summaryRecords, Math.floor(runtimeBudget.operatingWindow * 2)).trim();
   if (!compactionInput) {
     if (options.trigger === "auto") {
       throw new CompactThreadError("Compaction input was empty.", {
@@ -532,12 +583,12 @@ export async function compactThread(options: CompactThreadOptions): Promise<Comp
   const preservedTailTokens = estimateTranscriptTokens(split.preservedTail, {
     replayToolArtifacts: true,
   });
-  const runtimeBudget = resolveModelRuntimeBudget(options.model);
   const preservedRequestTokens = split.preservedRequest
     ? estimateVisibleMessageTokens(buildCheckpointMessage("", split.preservedRequest))
     : 0;
   const summaryTokenBudget = Math.min(
     runtimeBudget.operatingWindow - preservedTailTokens - preservedRequestTokens,
+    Math.floor(runtimeBudget.operatingWindow / 2),
     ...(options.allowPartialTurn ? [Math.max(1, Math.floor((tokensBefore - preservedTailTokens - preservedRequestTokens) / 2))] : []),
   );
   const splitDiagnostics: CompactAttemptDiagnostics = {
@@ -596,9 +647,7 @@ export async function compactThread(options: CompactThreadOptions): Promise<Comp
   const metadata: CompactBoundaryMetadata = {
     kind: "compact_boundary",
     compactedThroughSequence: split.compactedThroughSequence,
-    preservedTailUserTurns: options.allowPartialTurn
-      ? split.preservedTail.filter((record) => record.message.role === "user" && record.source !== "compact").length
-      : DEFAULT_COMPACT_PRESERVED_USER_TURNS,
+    preservedTailUserTurns: split.preservedTail.filter((record) => record.message.role === "user" && record.source !== "compact").length,
     trigger: options.trigger,
     tokensBefore,
     tokensAfter,

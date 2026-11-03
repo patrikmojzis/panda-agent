@@ -86,6 +86,11 @@ Rules:
 - subagent sessions do not inherit the session prompt bundle
 - prompt-cache affinity includes rendered session prompts (`brief` and `memory`), while `heartbeat` affects only heartbeat wake guidance
 
+Legacy oversized prompts remain intact in storage. Model context and new
+heartbeat wakes render at most 32,000 characters per slot, retaining the beginning
+and end with an explicit omission notice and instructions for reading the original
+in bounded excerpts. This keeps old accumulated prompts from blocking every run.
+
 Session todo context is stored per session in `session_todos`. It is agent-managed through `panda todo add`, `panda todo done`, `panda todo block`, and `panda todo clear`, not a TUI editor. The commands mutate the current runtime session and never accept a session id from the model. Items are structured `{status, content}` with `pending | in_progress | blocked | done`.
 
 Rules:
@@ -186,8 +191,14 @@ including image content, verbatim into the checkpoint. Incomplete tool batches
 are not split. Checkpoint replay context retains input identity and reply-route
 provenance; repeated compaction retrieves the original task by its message id.
 A summary that does not reduce estimated context is skipped.
-Automatic compaction and operator compaction retain their existing six-user-turn
-policy.
+Operator compaction retains six user turns. Automatic compaction also prefers six,
+but reduces the preserved tail to fewer complete user turns if those six already
+fill the operating window. It always retains the latest input verbatim. Summarizer
+input is bounded by the model budget: prior checkpoint context takes priority,
+oversized record bodies become explicitly marked excerpts, and the oldest records
+are omitted only when even their bounded excerpts cannot fit. Full transcript
+history is never deleted. Both local assembled-request overflow and provider
+overflow receive one compaction recovery attempt per run.
 
 ## Routing
 

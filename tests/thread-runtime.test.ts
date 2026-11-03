@@ -2850,6 +2850,31 @@ describe("ThreadRuntimeCoordinator", () => {
     });
   });
 
+  it("compacts when system context pushes the assembled request over the local hard window", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const compactRuntime = vi.spyOn(PiAiRuntime.prototype, "complete").mockResolvedValue(
+      message("<summary>Continue recent work.</summary>"),
+    );
+    const runtime = createMockRuntime(message("recovered"), message("Nothing else to do."));
+    const store = new TestThreadRuntimeStore();
+    const registry = new TestThreadDefinitionRegistry().register("local-overflow-agent", {
+      agent: new Agent({name: "local-overflow-agent", instructions: "x".repeat(18_000)}),
+      model: TEST_MODEL_WINDOW_5000,
+      runtime,
+    });
+    await createRuntimeThread(store, {id: "thread-local-overflow", agentKey: "local-overflow-agent"});
+    await seedAutoCompactionTranscript(store, "thread-local-overflow");
+    const coordinator = await createTestCoordinator({store, resolveDefinition: (thread) => registry.resolve(thread)});
+    await coordinator.submitInput("thread-local-overflow", {message: stringToUserMessage("new request"), source: "tui"});
+    await coordinator.waitForIdle("thread-local-overflow");
+
+    expect(compactRuntime).toHaveBeenCalledTimes(1);
+    expect(runtime.complete).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(runtime.complete.mock.calls[0]?.[0].context.messages)).not.toContain("old request");
+    expect(JSON.stringify(runtime.complete.mock.calls[0]?.[0].context.messages)).toContain("new request");
+    expect((await store.listRuns("thread-local-overflow")).at(-1)?.status).toBe("completed");
+  });
+
   it("compacts and retries once after an exact provider context overflow", async () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key");
 
@@ -3097,21 +3122,13 @@ describe("ThreadRuntimeCoordinator", () => {
       id: "thread-auto-compact-nosplit",
       agentKey: "auto-compact-nosplit-agent",
     });
-    await store.enqueueInput("thread-auto-compact-nosplit", {
-      message: stringToUserMessage("single oversized request " + "x".repeat(3_000)),
-      source: "telegram",
-    });
-    const seedRun = await startTestRun(store, "thread-auto-compact-nosplit");
-    await store.applyPendingInputs("thread-auto-compact-nosplit", seedRun.id);
-    await store.completeRun(seedRun.id);
-
     const coordinator = await createTestCoordinator({
       store,
       resolveDefinition: (thread) => registry.resolve(thread),
     });
 
     await coordinator.submitInput("thread-auto-compact-nosplit", {
-      message: stringToUserMessage("new request"),
+      message: stringToUserMessage("single oversized request " + "x".repeat(3_000)),
       source: "tui",
     });
     await expect(coordinator.waitForIdle("thread-auto-compact-nosplit")).rejects.toThrow(ContextWindowExceededError);

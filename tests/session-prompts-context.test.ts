@@ -91,6 +91,25 @@ describe("SessionPromptsContext", () => {
     expect(heartbeatEdited).toBe(first);
   });
 
+  it("bounds oversized stored prompts while keeping their beginning, latest notes, and retrieval guidance", async () => {
+    const content = "Opening instructions\n" + "old notes ".repeat(30_000) + "\nLatest decision";
+    const prompts = [basePrompt, memoryPrompt].map((prompt) => ({...prompt, content}));
+    const dump = await gatherContexts(buildDefaultAgentLlmContexts({
+      context: {cwd: "/workspace", agentKey: "panda", sessionId: "session-a", threadId: "thread-a", subagentDepth: 0},
+      agentKey: "panda",
+      agentStore,
+      sessionStore: {listSessionPrompts: async () => prompts},
+      sections: ["session_prompts"],
+    }));
+
+    expect(dump.length).toBeLessThan(65_000);
+    expect(dump).toContain("Opening instructions");
+    expect(dump).toContain("Latest decision");
+    expect(dump).toContain("middle omitted from model context; stored original unchanged");
+    expect(dump).toContain("panda session prompt current read memory --raw");
+    expect(prompts.map((prompt) => prompt.content)).toEqual([content, content]);
+  });
+
   it("keeps session prompt cache keys within the provider limit", () => {
     const base = resolveThreadPromptCacheKey("00000000-0000-4000-8000-000000000000");
     const withSessionPrompt = resolveSessionPromptCacheKey(base, [basePrompt, memoryPrompt]);

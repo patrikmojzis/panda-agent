@@ -1,6 +1,14 @@
 export const COMPACT_SUMMARY_PREFIX = "[Conversation compacted. Summary of earlier context follows.]";
 
 export const COMPACT_PRESERVED_REQUEST_PREFIX = "\n\nMost recent task request (preserved verbatim):\n";
+export const COMPACT_EXCERPT_HEADER = "Bounded transcript excerpts follow. Omitted text is unknown; do not infer its contents. Full originals remain in transcript history.\n\n";
+export const COMPACT_EXCERPT_OMISSION = "\n[excerpt: middle omitted; full record remains in transcript history]\n";
+
+/** Makes omitted audit history explicit to the summarizer. */
+export function renderCompactOmittedRecords(count: number): string {
+  return `[${count} older records omitted; full originals remain in transcript history]`;
+}
+
 export const SESSION_COMPACTION_SKIPPED_REASON = "No safe cut reduced the context. Continue working before requesting compaction again.";
 export const SESSION_COMPACTION_FAILED_REASON = "Compaction could not produce a usable summary. Existing context is intact; retry later or ask the operator to check model access.";
 

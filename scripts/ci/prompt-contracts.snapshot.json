@@ -307,10 +307,10 @@
       "sha256": "ecd43d637f495cee2bfd5996458c66f0b1314242de77f71c60cf6f0cf43f3c41"
     },
     {
-      "bytes": 579,
-      "lines": 19,
+      "bytes": 723,
+      "lines": 22,
       "path": "src/prompts/contexts/session-prompts.ts",
-      "sha256": "402d6f6eb95b224e7c00b8f9c0644fcbded251971b0df823fc41b46471c997e9"
+      "sha256": "4dcb47925a020807bdde5279c586566396730e251edfd2f1684ffa4a9fc64456"
     },
     {
       "bytes": 1653,
@@ -355,10 +355,10 @@
       "sha256": "e7f70e442bb16b16d040706efbe892d5df42ba31422f6dc1f133ec60173e8ca1"
     },
     {
-      "bytes": 4315,
-      "lines": 103,
+      "bytes": 4835,
+      "lines": 111,
       "path": "src/prompts/runtime/compaction.ts",
-      "sha256": "5bd899c378ebae1107de331b9150b3cc401391622c9c32e4e6bbc0f5daeaf393"
+      "sha256": "d8c79e0ec8b65707801c65d159f80d26032df76636694cbc2ea1ae04acae654a"
     },
     {
       "bytes": 15314,
@@ -373,10 +373,10 @@
       "sha256": "e209892260a5cdd1058cd1fe86e3ab9d95b009c0f553ba92d7825d0a63cacd33"
     },
     {
-      "bytes": 1280,
-      "lines": 33,
+      "bytes": 1410,
+      "lines": 34,
       "path": "src/prompts/runtime/heartbeat.ts",
-      "sha256": "52372a691db82b895a5e4476a25873acb43ab8af1981d126cb4018f155835f30"
+      "sha256": "7a623960bc362d460d6c77b55c66422dace5d98d1b6d752bcefa97385adb5dd9"
     },
     {
       "bytes": 147,
@@ -413,6 +413,12 @@
       "lines": 26,
       "path": "src/prompts/runtime/watch-events.ts",
       "sha256": "d5c0da9f045dd71e82715a179d216aac09e49c4270c0128c763bb12965f23ad2"
+    },
+    {
+      "bytes": 801,
+      "lines": 12,
+      "path": "src/prompts/session-prompt-content.ts",
+      "sha256": "d14cf30d2d8b6b2028131d097ee1c51366876faca53cb8f82e48d9338a2c3c81"
     },
     {
       "bytes": 506,

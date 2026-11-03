@@ -9,6 +9,8 @@ import {
     splitTranscriptForCompaction,
 } from "../src/domain/threads/runtime/index.js";
 import {buildReplaySegments,} from "../src/kernel/transcript/replay-segments.js";
+import type {ThreadMessageRecord} from "../src/kernel/transcript/types.js";
+import type {LlmRuntimeRequest} from "../src/kernel/agent/runtime.js";
 
 const TEST_MODELS = vi.hoisted(() => ({
   window350: "openai/panda-test-window-350",
@@ -16,6 +18,7 @@ const TEST_MODELS = vi.hoisted(() => ({
   operatingWindowByModel: new Map<string, number>([
     ["openai/panda-test-window-350", 350],
     ["openai/panda-test-window-600", 600],
+    ["openai/panda-test-window-5000", 5_000],
   ]),
 }));
 
@@ -651,6 +654,53 @@ describe("thread compaction helpers", () => {
     })).rejects.toThrow("too large");
 
     expect(commitCompaction).not.toHaveBeenCalled();
+  });
+
+  it("recovers an oversized six-turn tail with bounded summary input and intact recent tool exchanges", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const records: ThreadMessageRecord[] = [];
+    for (let index = 0; index < 30; index++) {
+      for (const message of [stringToUserMessage(`request ${index}\n` + "x".repeat(6_000)), assistantWithToolCalls(`call-${index}`), toolResult(`call-${index}`)]) {
+        records.push({id: String(records.length), threadId: "thread", sequence: records.length + 1,
+          origin: message.role === "user" ? "input" : "runtime", source: message.role === "user" ? "heartbeat" : "assistant",
+          message, createdAt: 1});
+      }
+    }
+    const original = JSON.stringify(records);
+    const runtime = {complete: vi.fn(async (_request: LlmRuntimeRequest) => assistant("<summary>Earlier repeated checks completed.</summary>"))};
+    const result = await compactThread({
+      store: {
+        loadActiveTranscript: async () => ({checkpointId: null, records}),
+        commitCompaction: async (_id, commit) => ({id: "checkpoint", threadId: "thread", sequence: 91, origin: "runtime", source: "compact", message: commit.message, metadata: commit.metadata, createdAt: 2}),
+      },
+      thread: {id: "thread"}, model: "openai/panda-test-window-5000", trigger: "auto", runtime,
+    });
+    expect(result?.tokensAfter).toBeLessThan(5_000);
+    const request = runtime.complete.mock.calls[0]?.[0];
+    const input = request?.context.messages[0]?.content;
+    expect(typeof input).toBe("string");
+    expect((input as string).length).toBeLessThanOrEqual(10_000);
+    expect((input as string).length + (request?.context.systemPrompt?.length ?? 0)).toBeLessThan(20_000);
+    expect(input).toContain("excerpt: middle omitted");
+    expect(input).toContain("Full originals remain in transcript history");
+    const replay = projectTranscriptForRun([...records, result!.record]);
+    expect(replay.some((record) => record.message === records.at(-3)?.message)).toBe(true);
+    expect(buildReplaySegments(replay.map((record) => record.message)).flatMap((segment) => segment.issues)).toEqual([]);
+    expect(JSON.stringify(records)).toBe(original);
+  });
+
+  it("preserves the prior summary before distributing the excerpt budget across a large backlog", () => {
+    const records = buildCompactionTranscript();
+    records[0]!.message = stringToUserMessage("old request ".repeat(1_000));
+    const checkpoint: ThreadMessageRecord = {
+      id: "checkpoint", threadId: "thread-compact", sequence: 14, origin: "runtime", source: "compact",
+      message: createCompactBoundaryMessage("Previously verified invariant. ".repeat(20)),
+      metadata: {kind: "compact_boundary", compactedThroughSequence: 1, preservedTailUserTurns: 6, trigger: "auto"}, createdAt: 1,
+    };
+    const rendered = formatTranscriptForCompaction([checkpoint, ...records], 5_000);
+    expect(rendered.length).toBeLessThanOrEqual(5_000);
+    expect(rendered).toContain("Previously verified invariant. ".repeat(20).trim());
+    expect(rendered.indexOf("prior_compact_summary")).toBeLessThan(rendered.indexOf("old request"));
   });
 });
 

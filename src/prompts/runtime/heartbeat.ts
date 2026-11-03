@@ -1,4 +1,5 @@
 import {truncateText} from "../../lib/strings.js";
+import {renderSessionPromptContent} from "../session-prompt-content.js";
 
 export function renderHeartbeatPrompt(options: {
   scheduledIso: string;
@@ -9,7 +10,7 @@ export function renderHeartbeatPrompt(options: {
   lastChangeReason?: string;
   canConfigureCadence?: boolean;
 }): string {
-  const heartbeatGuidance = options.guidance?.trim();
+  const heartbeatGuidance = options.guidance ? renderSessionPromptContent("heartbeat", options.guidance) : "";
   const lastChangeReason = options.lastChangeReason?.trim();
   const cadence = [
     `Current heartbeat interval: ${options.everyMinutes} minutes.`,

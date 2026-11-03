@@ -1,3 +1,5 @@
+import {renderSessionPromptContent} from "../session-prompt-content.js";
+
 const RENDERED_SESSION_PROMPT_SLUGS = ["brief", "memory"] as const;
 
 export interface RenderableSessionPrompt {
@@ -11,7 +13,8 @@ export function renderSessionPromptsContext(options: {
   const promptsBySlug = new Map(options.prompts.map((prompt) => [prompt.slug, prompt]));
   return RENDERED_SESSION_PROMPT_SLUGS
     .map((slug) => {
-      const content = promptsBySlug.get(slug)?.content.trim();
+      const stored = promptsBySlug.get(slug)?.content;
+      const content = stored ? renderSessionPromptContent(slug, stored) : "";
       return content ? `[${slug}]\n${content}` : "";
     })
     .filter(Boolean)
