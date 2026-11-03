@@ -296,6 +296,47 @@ describe("session prompts in Postgres", () => {
     });
   });
 
+  it.each(["brief", "memory", "heartbeat"] as const)("limits %s prompt replacements without changing stored content", async (slug) => {
+    const {pool, sessionStore} = await createHarness();
+    pools.push(pool);
+    await sessionStore.createSession({id: "bounded", agentKey: "panda", kind: "branch", currentThreadId: "bounded-thread"});
+    const content = "a".repeat(32_000);
+    await sessionStore.setSessionPrompt({sessionId: "bounded", slug, content});
+
+    await expect(sessionStore.setSessionPrompt({sessionId: "bounded", slug, content: content + "b"}))
+      .rejects.toThrow("32000 character limit (32001 characters)");
+    await expect(sessionStore.readSessionPrompt("bounded", slug)).resolves.toMatchObject({content});
+  });
+
+  it.each([
+    {operation: "append", text: "b"},
+    {operation: "prepend", text: "b"},
+    {operation: "replace", pattern: "a", replacement: "aa"},
+    {operation: "expression", expression: "content || 'b'"},
+  ] as const)("limits the final result of $operation and keeps the old prompt on rejection", async (mutation) => {
+    const {pool, sessionStore} = await createHarness();
+    pools.push(pool);
+    await sessionStore.createSession({id: "bounded", agentKey: "panda", kind: "branch", currentThreadId: "bounded-thread"});
+    const content = "a".repeat(31_999);
+    await sessionStore.setSessionPrompt({sessionId: "bounded", slug: "memory", content});
+    await sessionStore.transformSessionPrompt({sessionId: "bounded", slug: "memory", operation: "append", text: "a"});
+
+    await expect(sessionStore.transformSessionPrompt({sessionId: "bounded", slug: "memory", ...mutation}))
+      .rejects.toThrow("32000 character limit");
+    await expect(sessionStore.readSessionPrompt("bounded", "memory")).resolves.toMatchObject({content: content + "a"});
+  });
+
+  it("allows an existing oversized prompt to be read and repaired", async () => {
+    const {pool, sessionStore} = await createHarness();
+    pools.push(pool);
+    await sessionStore.createSession({id: "oversized", agentKey: "panda", kind: "branch", currentThreadId: "oversized-thread"});
+    const content = "old ".repeat(10_000);
+    await pool.query(`INSERT INTO runtime.session_prompts (session_id, slug, content) VALUES ($1, $2, $3)`, ["oversized", "memory", content]);
+    await expect(sessionStore.readSessionPrompt("oversized", "memory")).resolves.toMatchObject({content});
+    await expect(sessionStore.transformSessionPrompt({sessionId: "oversized", slug: "memory", operation: "replace", pattern: "old ", replacement: "x"}))
+      .resolves.toMatchObject({record: {content: "x".repeat(10_000)}});
+  });
+
   it("applies literal prompt mutations exactly and skips no-op writes", async () => {
     const {pool, sessionStore} = await createHarness();
     pools.push(pool);

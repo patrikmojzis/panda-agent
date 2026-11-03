@@ -40,6 +40,7 @@ import type {
   UpdateSessionRuntimeConfigInput,
 } from "./types.js";
 import {DEFAULT_SESSION_PROMPT_TEMPLATES} from "../../prompts/templates/session-prompts.js";
+import {MAX_SESSION_PROMPT_CHARS} from "../../prompts/session-prompt-content.js";
 import {SessionArchivedError} from "../threads/runtime/store.js";
 import {
   normalizeSessionAlias,
@@ -144,8 +145,11 @@ function normalizeSessionPromptContent(value: string): string {
   if (!value.trim()) {
     throw new Error("Session prompt content must not be empty.");
   }
+  if (value.length > MAX_SESSION_PROMPT_CHARS) {
+    throw new Error(`Session prompt content exceeds the ${MAX_SESSION_PROMPT_CHARS} character limit (${value.length} characters). Shorten or replace the prompt before appending more.`);
+  }
 
-  return value;
+  return requirePostgresText(value, "Session prompt content");
 }
 
 function requirePostgresText(value: string, label: string): string {
@@ -1180,6 +1184,8 @@ export class PostgresSessionStore implements SessionStore {
           ...(matchCount === undefined ? {} : {matchCount}),
         };
       }
+
+      normalizeSessionPromptContent(transformedContent);
 
       const result = await client.query(`
         INSERT INTO ${this.tables.sessionPrompts} (

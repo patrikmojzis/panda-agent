@@ -80,6 +80,7 @@ Rules:
 
 - prompts are keyed by canonical `session_id`, so aliases resolve before reads/writes
 - content must be non-empty when set; `read` prints raw content, while `show` prints metadata plus content
+- each prompt slot is limited to 32,000 UTF-16 characters; set and all transforms validate the final content before saving, so repeated appends cannot bypass the limit. Rejected changes leave the previous prompt intact. Existing oversized prompts remain readable and can be shortened, replaced, or cleared.
 - prompts survive `/reset` because reset only swaps `current_thread_id`
 - new main sessions get the default fresh-start `brief`
 - new branch sessions copy `brief` and `heartbeat` from the main/source session; `memory` starts empty
