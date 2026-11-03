@@ -126,4 +126,13 @@ describe("Dockerfile targets", () => {
     expect(workspace?.body).not.toContain("COPY scripts/agent-command-shim/panda");
     expect(workspace?.body).not.toContain("/usr/local/bin/panda");
   });
+  it("keeps the browser default-deny policy compatible with modern runc access checks", async () => {
+    const policy = JSON.parse(await readFile(path.join(repoRoot, "assets/playwright-seccomp-profile.json"), "utf8"));
+    expect(policy.defaultAction).toBe("SCMP_ACT_ERRNO");
+    expect(policy.syscalls).toContainEqual(expect.objectContaining({
+      action: "SCMP_ACT_ALLOW",
+      names: expect.arrayContaining(["faccessat", "faccessat2"]),
+    }));
+  });
+
 });

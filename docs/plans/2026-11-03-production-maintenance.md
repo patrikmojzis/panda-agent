@@ -58,3 +58,17 @@ fails compilation at existing call sites. New model metadata is supplied by a
 narrow compatibility entry instead. Remaining audit findings and final
 validation are reported with the delivered commits; registry advisories can
 change after this dated snapshot.
+
+## Browser runtime issue found during deployment
+
+On panda-mini (OrbStack 2.2.5 / runc 1.5.2 / ARM64), the browser container
+failed before Node started: `libpathrs` segfaulted while initializing procfs,
+followed by a missing network-namespace bind mount. Core and channel services
+were started independently and remained healthy.
+
+An isolated browser-image `/bin/true` reproduced the crash with the project
+seccomp profile. Allowing only `faccessat2` made it exit successfully; adding
+only `close_range` or `openat2` did not. `faccessat2` checks file access and is
+already permitted by the current Moby default policy. The fix adds only that
+syscall next to `faccessat`; default denial, non-root execution and Chromium
+sandboxing remain enabled. No unconfined production workaround was used.
