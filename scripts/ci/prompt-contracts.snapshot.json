@@ -37,10 +37,10 @@
       "sha256": "033685d9e20dc15874865f8bf3e8b9c0d4244ede32cd871ea21590f8b47c45c4"
     },
     {
-      "bytes": 33113,
-      "lines": 844,
+      "bytes": 33155,
+      "lines": 845,
       "path": "src/app/runtime/runtime-bootstrap.ts",
-      "sha256": "7baf42fb536e300e1bf373f28061724e71f783848fa5700691973c67bc8c3fcb"
+      "sha256": "ece8c66c0db5d6dd57e8ddaab0ea72ef662113a9f02c0d73b114cca1f6d65c5a"
     },
     {
       "bytes": 11082,
@@ -419,6 +419,12 @@
       "lines": 12,
       "path": "src/prompts/session-prompt-content.ts",
       "sha256": "d14cf30d2d8b6b2028131d097ee1c51366876faca53cb8f82e48d9338a2c3c81"
+    },
+    {
+      "bytes": 11094,
+      "lines": 76,
+      "path": "src/prompts/skills/dreaming.ts",
+      "sha256": "4b0b1ae41c778ce6b3a675256913dc848c5af3a8a7caae8d485efab2fce1da03"
     },
     {
       "bytes": 506,

@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, it} from "vitest";
 import {newDb} from "pg-mem";
 
+import {ensurePostgresAgentSchema} from "../src/domain/agents/postgres-schema.js";
 import {PostgresAgentStore} from "../src/domain/agents/postgres.js";
 import {PostgresConnectorAccountStore} from "../src/domain/connectors/postgres.js";
 import {PostgresWhatsAppRuntimeStatusStore} from "../src/integrations/channels/whatsapp/runtime-status-store.js";
@@ -14,12 +15,13 @@ describe("PostgresWhatsAppRuntimeStatusStore", () => {
   });
 
   it("persists account-local state and cascades it with the account", async () => {
-    const db = newDb();
+    const db = newDb({noAstCoverageCheck: true});
     const adapter = db.adapters.createPg();
     const pool = new adapter.Pool();
     pools.push(pool);
     const runtime = new PostgresWhatsAppRuntimeStatusStore({pool});
     await ensurePostgresWhatsAppAuthSchema(pool);
+    await ensurePostgresAgentSchema(pool);
     const agents = new PostgresAgentStore({pool});
     await agents.bootstrapAgent({agentKey: "panda", displayName: "Panda"});
     const accounts = new PostgresConnectorAccountStore({pool});

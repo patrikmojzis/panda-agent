@@ -9,6 +9,7 @@ import {ensurePostgresScheduledTaskSchema} from "../src/domain/scheduling/tasks/
 import {ensurePostgresWatchSchema} from "../src/domain/watches/postgres-schema.js";
 import {createSessionWithInitialThread} from "../src/domain/sessions/lifecycle.js";
 import {createRuntimeStores} from "./helpers/runtime-store-setup.js";
+import {DREAMING_SKILL_CONTENT, DREAMING_SKILL_DESCRIPTION} from "../src/prompts/skills/dreaming.js";
 
 class RecordingQueryable {
   readonly queries: string[] = [];
@@ -529,6 +530,15 @@ describe("ensureReadonlySessionQuerySchema", () => {
         content_bytes: 7,
         load_count: 1,
         has_last_loaded_at: true,
+      },
+      {
+        skill_key: "dreaming",
+        description: DREAMING_SKILL_DESCRIPTION,
+        tags: ["memory"],
+        agent_editable: true,
+        content_bytes: Buffer.byteLength(DREAMING_SKILL_CONTENT),
+        load_count: 0,
+        has_last_loaded_at: false,
       },
     ]);
   });

@@ -8,7 +8,8 @@ import path from "node:path";
 import {Agent, BashTool, stringToUserMessage, Tool, ToolError, z,} from "../src/index.js";
 import {RuntimeCommandDispatcher} from "../src/app/runtime/command-dispatcher.js";
 import {PostgresAgentStore} from "../src/domain/agents/index.js";
-import {ensurePostgresAgentTableSchema} from "../src/domain/agents/postgres-schema.js";
+import {ensurePostgresAgentSchema} from "../src/domain/agents/postgres-schema.js";
+import {ensurePostgresIdentitySchema} from "../src/domain/identity/postgres-schema.js";
 import {SecretCrypto} from "../src/domain/secrets/crypto.js";
 import {createClearEnvValueCommand, createSetEnvValueCommand} from "../src/domain/credentials/commands.js";
 import {PostgresCredentialStore} from "../src/domain/credentials/postgres.js";
@@ -47,7 +48,8 @@ describe("credentials end-to-end", () => {
 
     const agentStore = new PostgresAgentStore({pool});
     const credentialStore = new PostgresCredentialStore({pool});
-    await ensurePostgresAgentTableSchema(pool);
+    await ensurePostgresIdentitySchema(pool);
+    await ensurePostgresAgentSchema(pool);
     await ensurePostgresCredentialSchema(pool);
 
     await agentStore.bootstrapAgent({

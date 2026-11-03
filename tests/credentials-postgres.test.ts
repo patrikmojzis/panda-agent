@@ -2,7 +2,8 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {DataType, newDb} from "pg-mem";
 
 import {PostgresAgentStore} from "../src/domain/agents/index.js";
-import {ensurePostgresAgentTableSchema} from "../src/domain/agents/postgres-schema.js";
+import {ensurePostgresAgentSchema} from "../src/domain/agents/postgres-schema.js";
+import {ensurePostgresIdentitySchema} from "../src/domain/identity/postgres-schema.js";
 import {SecretCrypto} from "../src/domain/secrets/crypto.js";
 import {PostgresCredentialStore} from "../src/domain/credentials/postgres.js";
 import {ensurePostgresCredentialSchema} from "../src/domain/credentials/postgres-schema.js";
@@ -31,7 +32,8 @@ describe("PostgresCredentialStore", () => {
 
     const agentStore = new PostgresAgentStore({pool});
     const credentialStore = new PostgresCredentialStore({pool});
-    await ensurePostgresAgentTableSchema(pool);
+    await ensurePostgresIdentitySchema(pool);
+    await ensurePostgresAgentSchema(pool);
     if (options.ensureCredentialSchema !== false) {
       await ensurePostgresCredentialSchema(pool);
     }

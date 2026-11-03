@@ -64,6 +64,21 @@ describe("PostgresAgentStore", () => {
     ]);
   });
 
+  it("provides dreaming to new and existing agents without replacing custom skills", async () => {
+    const {pool, agentStore} = await createStores();
+    await agentStore.bootstrapAgent({agentKey: "panda", displayName: "Panda"});
+    const defaultSkill = await agentStore.loadAgentSkill("panda", "dreaming");
+    expect(defaultSkill).toMatchObject({skillKey: "dreaming", tags: ["memory"], loadCount: 1});
+    expect(defaultSkill?.content).toContain("900–1200 words");
+    expect(defaultSkill?.content).not.toContain("agents/clawd/");
+    await agentStore.setAgentSkill("panda", "dreaming", "Custom dreaming", "Keep my own procedure.");
+    await pool.query("INSERT INTO runtime.agents (agent_key, display_name, status) VALUES ('legacy', 'Legacy', 'active')");
+    await agentStore.seedBuiltinSkills();
+    await agentStore.seedBuiltinSkills();
+    expect((await agentStore.readAgentSkill("legacy", "dreaming"))?.content).toBe(defaultSkill?.content);
+    expect((await agentStore.readAgentSkill("panda", "dreaming"))?.content).toBe("Keep my own procedure.");
+  });
+
   it("rejects non-json persisted agent metadata before returning records", async () => {
     const query = vi.fn(async () => ({
       rows: [{
@@ -233,6 +248,7 @@ describe("PostgresAgentStore", () => {
         tags: [],
         loadCount: 2,
       }),
+      expect.objectContaining({skillKey: "dreaming"}),
     ]);
     await expect(agentStore.listAgentSkills("ops")).resolves.toEqual([
       expect.objectContaining({
@@ -241,6 +257,7 @@ describe("PostgresAgentStore", () => {
         tags: [],
         loadCount: 0,
       }),
+      expect.objectContaining({skillKey: "dreaming"}),
     ]);
 
     expect(await agentStore.deleteAgentSkill("panda", "calendar")).toBe(true);
@@ -256,7 +273,7 @@ describe("PostgresAgentStore", () => {
     await pool.query("DELETE FROM runtime.agents WHERE agent_key = 'panda'");
 
     const countResult = await pool.query("SELECT COUNT(*)::int AS count FROM runtime.agent_skills");
-    expect(countResult.rows[0]?.count).toBe(1);
+    expect(countResult.rows[0]?.count).toBe(2);
     await expect(agentStore.readAgentSkill("ops", "calendar")).resolves.toMatchObject({
       description: "Ops-only description.",
     });
@@ -409,6 +426,7 @@ describe("PostgresAgentStore", () => {
       loadCount: 0,
     });
     await expect(agentStore.listAgentSkills("panda")).resolves.toEqual([
+      expect.objectContaining({skillKey: "dreaming"}),
       expect.objectContaining({
         skillKey: "legacy",
         description: legacyDescription,

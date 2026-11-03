@@ -3,7 +3,7 @@ import {DataType, newDb} from "pg-mem";
 
 import {installPreLedgerDiscordVoiceControlSchema} from "../src/app/database/migrations/pre-ledger/discord-voice.js";
 import {PostgresAgentStore} from "../src/domain/agents/index.js";
-import {ensurePostgresAgentTableSchema} from "../src/domain/agents/postgres-schema.js";
+import {ensurePostgresAgentSchema} from "../src/domain/agents/postgres-schema.js";
 import {ensurePostgresIdentitySchema} from "../src/domain/identity/postgres-schema.js";
 import {PostgresSessionStore} from "../src/domain/sessions/index.js";
 import {ensurePostgresSessionSchema} from "../src/domain/sessions/postgres-schema.js";
@@ -24,7 +24,7 @@ describe("DiscordVoiceControlRepo", () => {
 
   async function installSessionOwner(pool: ReturnType<typeof createRepo>["pool"]) {
     await ensurePostgresIdentitySchema(pool);
-    await ensurePostgresAgentTableSchema(pool);
+    await ensurePostgresAgentSchema(pool);
     await ensurePostgresSessionSchema(pool);
     await new PostgresAgentStore({pool}).bootstrapAgent({agentKey: "panda", displayName: "Panda"});
     await new PostgresSessionStore({pool}).createSessionRecord({

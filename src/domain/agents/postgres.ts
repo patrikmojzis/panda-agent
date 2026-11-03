@@ -1,3 +1,4 @@
+import {DREAMING_SKILL_CONTENT, DREAMING_SKILL_DESCRIPTION} from "../../prompts/skills/dreaming.js";
 import {requireBoolean} from "../../lib/booleans.js";
 import {readOptionalJsonValue, stringifyOptionalJsonValue} from "../../lib/json.js";
 import {requireNonNegativeInteger} from "../../lib/numbers.js";
@@ -181,6 +182,11 @@ export class PostgresAgentStore implements AgentStore {
         liveVoice,
       ]);
 
+      await client.query(`
+        INSERT INTO ${this.tables.agentSkills} (agent_key, skill_key, description, content, tags)
+        VALUES ($1, 'dreaming', $2, $3, ARRAY['memory']::text[])
+        ON CONFLICT (agent_key, skill_key) DO NOTHING
+      `, [agentKey, DREAMING_SKILL_DESCRIPTION, DREAMING_SKILL_CONTENT]);
       await client.query("COMMIT");
       return parseAgentRow(created.rows[0] as Record<string, unknown>);
     } catch (error) {
@@ -189,6 +195,17 @@ export class PostgresAgentStore implements AgentStore {
     } finally {
       client.release();
     }
+  }
+
+  /** Install missing defaults without replacing an agent's stored customization. */
+  async seedBuiltinSkills(): Promise<void> {
+    await this.pool.query(`
+      INSERT INTO ${this.tables.agentSkills} (agent_key, skill_key, description, content, tags)
+      SELECT agent_key, 'dreaming', $1, $2, ARRAY['memory']::text[]
+      FROM ${this.tables.agents}
+      WHERE status = 'active'
+      ON CONFLICT (agent_key, skill_key) DO NOTHING
+    `, [DREAMING_SKILL_DESCRIPTION, DREAMING_SKILL_CONTENT]);
   }
 
   async getAgent(agentKey: string): Promise<AgentRecord> {

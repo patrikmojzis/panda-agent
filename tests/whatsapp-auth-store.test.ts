@@ -5,6 +5,7 @@ import {newDb} from "pg-mem";
 import {initAuthCreds, proto} from "baileys";
 
 import {PostgresConnectorAccountStore} from "../src/domain/connectors/postgres.js";
+import {ensurePostgresAgentSchema} from "../src/domain/agents/postgres-schema.js";
 import {PostgresAgentStore} from "../src/domain/agents/postgres.js";
 import {SecretCrypto} from "../src/domain/secrets/crypto.js";
 import {PostgresWhatsAppAuthStore} from "../src/integrations/channels/whatsapp/auth-store.js";
@@ -18,13 +19,14 @@ describe("PostgresWhatsAppAuthStore", () => {
   });
 
   async function createHarness(masterKey = "whatsapp-test-master-key") {
-    const db = newDb();
+    const db = newDb({noAstCoverageCheck: true});
     const adapter = db.adapters.createPg();
     const pool = new adapter.Pool();
     pools.push(pool);
     const crypto = new SecretCrypto(masterKey);
     const auth = new PostgresWhatsAppAuthStore({pool, crypto});
     await ensurePostgresWhatsAppAuthSchema(pool);
+    await ensurePostgresAgentSchema(pool);
     const agents = new PostgresAgentStore({pool});
     await agents.bootstrapAgent({agentKey: "panda", displayName: "Panda"});
     const accounts = new PostgresConnectorAccountStore({pool});

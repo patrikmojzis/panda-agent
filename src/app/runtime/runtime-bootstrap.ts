@@ -450,6 +450,7 @@ export async function bootstrapRuntime(
       pool: postgresPool,
     });
     await subagentProfiles.seedBuiltinProfiles();
+    await agentStore.seedBuiltinSkills();
     backgroundJobService = new BackgroundToolJobService({
       store,
       shutdownSettleTimeoutMs: readPositiveIntegerEnv(

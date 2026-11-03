@@ -3,7 +3,7 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {DataType, newDb} from "pg-mem";
 
 import {PostgresAgentStore} from "../src/domain/agents/index.js";
-import {ensurePostgresAgentTableSchema} from "../src/domain/agents/postgres-schema.js";
+import {ensurePostgresAgentSchema} from "../src/domain/agents/postgres-schema.js";
 import type {
     DisposableEnvironmentCreateRequest,
     DisposableEnvironmentCreateResult,
@@ -167,7 +167,7 @@ describe("PostgresExecutionEnvironmentStore", () => {
     const sessionStore = new PostgresSessionStore({pool});
     const environmentStore = new PostgresExecutionEnvironmentStore({pool});
     await ensurePostgresIdentitySchema(pool);
-    await ensurePostgresAgentTableSchema(pool);
+    await ensurePostgresAgentSchema(pool);
     await ensurePostgresSessionSchema(pool);
     await ensurePostgresExecutionEnvironmentSchema(pool);
     await agentStore.bootstrapAgent({

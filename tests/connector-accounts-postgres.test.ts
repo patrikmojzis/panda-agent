@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import {afterEach, describe, expect, it} from "vitest";
 import {DataType, newDb} from "pg-mem";
 
+import {ensurePostgresAgentSchema} from "../src/domain/agents/postgres-schema.js";
 import {PostgresAgentStore} from "../src/domain/agents/index.js";
 import {PostgresConnectorAccountStore} from "../src/domain/connectors/postgres.js";
 import {ensurePostgresConnectorAccountSchema} from "../src/domain/connectors/postgres-schema.js";
@@ -19,7 +20,7 @@ describe("PostgresConnectorAccountStore", () => {
   });
 
   async function createHarness() {
-    const db = newDb();
+    const db = newDb({noAstCoverageCheck: true});
     db.public.registerFunction({
       name: "pg_notify",
       args: [DataType.text, DataType.text],
@@ -34,6 +35,7 @@ describe("PostgresConnectorAccountStore", () => {
     const connectorStore = new PostgresConnectorAccountStore({pool});
     const identityStore = new PostgresIdentityStore({pool});
     await ensurePostgresConnectorAccountSchema(pool);
+    await ensurePostgresAgentSchema(pool);
 
     return {
       agentStore,

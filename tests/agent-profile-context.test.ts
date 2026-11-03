@@ -46,8 +46,9 @@ describe("AgentProfileContext", () => {
 
     expect(content).toContain("Summaries only. Query `session.agent_skills` for full skill bodies when you need the exact content.");
     expect(content).toContain("calendar [calendar, coding]: Use this for calendar work.");
+    expect(content).toContain("dreaming [memory]:");
     expect(content).not.toContain("Long skill body.");
-    expect(content).not.toContain("[memory]");
+    expect(content).not.toMatch(/^\[memory\]$/m);
     expect(content).not.toContain("[recent diary]");
   });
 

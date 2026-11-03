@@ -8,6 +8,19 @@ That means:
 - Panda injects only each skill's key and short description into normal runs
 - the full skill body is fetched on demand through `panda skill load` or `panda skill show`
 
+## Built-in Dreaming
+
+New agents receive `dreaming`, a nightly or manually invoked wiki consolidation
+and bounded hot-memory refresh procedure. Runtime startup installs it for existing
+active agents only when the key is missing. Existing skills (including Clawd's
+custom procedure), locks, and load counters are preserved. The stored copy remains
+agent-editable; restarting restores a deleted default but never overwrites edits.
+
+The procedure uses the current agent/session, requires independent validation,
+keeps canonical wiki sources and private snapshots, and targets 900–1200 words of
+session memory. It does not create a schedule or run automatically. Configure an
+explicit window/checkpoint and an exclusive memory-writer window before invoking it.
+
 ## What Panda Sees By Default
 
 In the normal Agent Profile context, Panda gets a cheap skill index:

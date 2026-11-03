@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it} from "vitest";
 import {DataType, newDb} from "pg-mem";
 
 import {PostgresAgentStore} from "../src/domain/agents/postgres.js";
-import {ensurePostgresAgentTableSchema} from "../src/domain/agents/postgres-schema.js";
+import {ensurePostgresAgentSchema} from "../src/domain/agents/postgres-schema.js";
 import {SecretCrypto} from "../src/domain/secrets/crypto.js";
 import {ensurePostgresIdentitySchema} from "../src/domain/identity/postgres-schema.js";
 import {McpOAuthService} from "../src/domain/mcp/oauth-service.js";
@@ -36,7 +36,7 @@ describe("MCP OAuth persistence", () => {
     const sessions = new PostgresSessionStore({pool});
     const store = new PostgresMcpOAuthStore(pool);
     await ensurePostgresIdentitySchema(pool);
-    await ensurePostgresAgentTableSchema(pool);
+    await ensurePostgresAgentSchema(pool);
     await ensurePostgresSessionSchema(pool);
     await ensurePostgresMcpSchema(pool);
     await agents.bootstrapAgent({agentKey: "panda", displayName: "Panda"});

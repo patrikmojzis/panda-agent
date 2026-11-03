@@ -6,7 +6,7 @@ import {DataType, newDb} from "pg-mem";
 import {A2ASessionBindingRepo} from "../src/domain/a2a/repo.js";
 import {ensurePostgresA2ASessionBindingSchema} from "../src/domain/a2a/postgres-schema.js";
 import {PostgresAgentStore} from "../src/domain/agents/index.js";
-import {ensurePostgresAgentTableSchema} from "../src/domain/agents/postgres-schema.js";
+import {ensurePostgresAgentSchema} from "../src/domain/agents/postgres-schema.js";
 import {PostgresExecutionEnvironmentStore} from "../src/domain/execution-environments/postgres.js";
 import {ensurePostgresExecutionEnvironmentSchema} from "../src/domain/execution-environments/postgres-schema.js";
 import type {ExecutionEnvironmentStore} from "../src/domain/execution-environments/store.js";
@@ -85,7 +85,7 @@ describe("SubagentSessionService", () => {
     const environmentStore = new PostgresExecutionEnvironmentStore({pool});
     const a2a = new A2ASessionBindingRepo({pool});
     await ensurePostgresIdentitySchema(pool);
-    await ensurePostgresAgentTableSchema(pool);
+    await ensurePostgresAgentSchema(pool);
     await ensurePostgresSessionSchema(pool);
     await ensurePostgresThreadRuntimeSchema(pool);
     await ensurePostgresRuntimeRequestSchema(pool);

@@ -2,7 +2,8 @@ import {afterEach, describe, expect, it} from "vitest";
 import {DataType, newDb} from "pg-mem";
 
 import {PostgresAgentStore} from "../src/domain/agents/postgres.js";
-import {ensurePostgresAgentTableSchema} from "../src/domain/agents/postgres-schema.js";
+import {ensurePostgresAgentSchema} from "../src/domain/agents/postgres-schema.js";
+import {ensurePostgresIdentitySchema} from "../src/domain/identity/postgres-schema.js";
 import {normalizeMcpConfig} from "../src/domain/mcp/config.js";
 import {PostgresMcpConfigStore} from "../src/domain/mcp/postgres.js";
 import {ensurePostgresMcpSchema} from "../src/domain/mcp/postgres-schema.js";
@@ -36,7 +37,8 @@ describe("MCP config persistence", () => {
     pools.push(pool);
     const agents = new PostgresAgentStore({pool});
     const configs = new PostgresMcpConfigStore(pool);
-    await ensurePostgresAgentTableSchema(pool);
+    await ensurePostgresIdentitySchema(pool);
+    await ensurePostgresAgentSchema(pool);
     await ensurePostgresMcpSchema(pool);
     await agents.bootstrapAgent({agentKey: "panda", displayName: "Panda"});
     await agents.bootstrapAgent({agentKey: "luna", displayName: "Luna"});

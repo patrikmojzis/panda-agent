@@ -2033,7 +2033,10 @@ describe("Control operator HTTP", () => {
     const list = await fetch(`${base}/api/control/agents/panda/skills`, {headers: {cookie: auth.cookies}});
     expect(list.status).toBe(200);
     await expect(list.json()).resolves.toMatchObject({
-      data: [expect.objectContaining({skillKey: "locked_runbook", agentEditable: false})],
+      data: [
+        expect.objectContaining({skillKey: "dreaming", agentEditable: true}),
+        expect.objectContaining({skillKey: "locked_runbook", agentEditable: false}),
+      ],
     });
 
     const detail = await fetch(`${base}/api/control/agents/panda/skills/locked_runbook`, {headers: {cookie: auth.cookies}});
