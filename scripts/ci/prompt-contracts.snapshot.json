@@ -379,6 +379,18 @@
       "sha256": "7a623960bc362d460d6c77b55c66422dace5d98d1b6d752bcefa97385adb5dd9"
     },
     {
+      "bytes": 418,
+      "lines": 1,
+      "path": "src/prompts/runtime/image-input-error.ts",
+      "sha256": "4e9e40e8d9f1235e1e1be1486157ae8fcb7df912d50f06525404cb4302c093f1"
+    },
+    {
+      "bytes": 464,
+      "lines": 4,
+      "path": "src/prompts/runtime/image-preview.ts",
+      "sha256": "0d0255b759ada54de2703781c67cf1644fb9fd5a94d387e6275ea3ec59ce0573"
+    },
+    {
       "bytes": 147,
       "lines": 1,
       "path": "src/prompts/runtime/image-unavailable.ts",

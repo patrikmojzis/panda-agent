@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+
 import {isContextOverflow, type AssistantMessage, type Message, type ThinkingLevel, type ToolCall, type ToolResultMessage,} from "@earendil-works/pi-ai";
 
 import type {Agent} from "./agent.js";
@@ -22,6 +24,8 @@ import {
 } from "../../integrations/providers/shared/messages.js";
 import {isCompactSummaryMessage} from "./helpers/compact.js";
 import {joinMessageTextParts} from "./helpers/message-text.js";
+import {isImagePatchLimitRejection} from "../../integrations/providers/shared/image-input-error.js";
+import {IMAGE_PATCH_LIMIT_NOTICE} from "../../prompts/runtime/image-input-error.js";
 import {PiAiRuntime} from "../../integrations/providers/shared/runtime.js";
 import {type ResolvedModelSelector, resolveModelSelector,} from "../models/model-selector.js";
 import {resolveModelRuntimeBudget} from "../models/model-context-policy.js";
@@ -54,6 +58,8 @@ export interface ThreadOptions<TContext = unknown, TOutput = unknown> {
   signal?: AbortSignal;
   checkpoint?: ThreadCheckpointHandler;
   resumeState?: ThreadResumeState;
+  /** Share image rejection state across executors within one durable run. */
+  rejectedImageHashes?: Set<string>;
 }
 
 export interface ThreadResumeState {
@@ -733,6 +739,7 @@ export class Thread<TContext = unknown, TOutput = unknown> {
   private readonly countTokens: TokenCounter;
   private readonly contextWindowTokens: number;
   private readonly history: Message[];
+  private readonly rejectedImageHashes: Set<string>;
   private readonly signal?: AbortSignal;
   private readonly checkpoint?: ThreadCheckpointHandler;
   private readonly defaultThinking?: ThinkingLevel;
@@ -745,6 +752,7 @@ export class Thread<TContext = unknown, TOutput = unknown> {
     this.maxTurns = options.maxTurns ?? 300;
     this.turnCount = options.resumeState?.turnCount ?? 0;
     this.history = [...(options.messages ?? [])];
+    this.rejectedImageHashes = options.rejectedImageHashes ?? new Set<string>();
     this.systemPrompt = options.systemPrompt;
     this.context = options.context;
     this.llmContexts = options.llmContexts;
@@ -1165,6 +1173,26 @@ export class Thread<TContext = unknown, TOutput = unknown> {
     };
   }
 
+  private projectRejectedImages(request: LlmRuntimeRequest, rejectCurrent = false): LlmRuntimeRequest {
+    if (!rejectCurrent && this.rejectedImageHashes.size === 0) return request;
+    let changed = false;
+    const messages = request.context.messages.map(message => {
+      if (message.role === "assistant" || typeof message.content === "string") return message;
+      let omitted = false;
+      const content = message.content.map(part => {
+        if (part.type !== "image") return part;
+        const hash = createHash("sha256").update(part.data.replace(/\s/g, "")).digest("hex");
+        if (rejectCurrent) this.rejectedImageHashes.add(hash);
+        if (!this.rejectedImageHashes.has(hash)) return part;
+        omitted = true;
+        changed = true;
+        return {type: "text" as const, text: IMAGE_PATCH_LIMIT_NOTICE};
+      });
+      return omitted ? {...message, content, ...(message.role === "toolResult" ? {isError: true} : {})} : message;
+    });
+    return changed ? {...request, context: {...request.context, messages}} : request;
+  }
+
   private assertRuntimeRequestWithinHardWindow(request: LlmRuntimeRequest): void {
     const hardWindow = resolveModelRuntimeBudget(this.model).hardWindow;
     const estimatedTokens = estimateRuntimeRequestTokens(request, this.countTokens);
@@ -1209,7 +1237,7 @@ export class Thread<TContext = unknown, TOutput = unknown> {
     const { runMessages, runContext } = await this.prepareTurn();
 
     throwIfAborted(this.signal);
-    const request = await this.buildRuntimeRequest(runMessages);
+    let request = this.projectRejectedImages(await this.buildRuntimeRequest(runMessages));
     this.assertRuntimeRequestWithinHardWindow(request);
     let response: AssistantMessage | undefined;
     for (let attempt = 1; attempt <= MODEL_CALL_MAX_ATTEMPTS; attempt += 1) {
@@ -1245,6 +1273,14 @@ export class Thread<TContext = unknown, TOutput = unknown> {
         ...(response !== undefined ? {response} : {}),
         error: attemptError,
       });
+      if (attempt < MODEL_CALL_MAX_ATTEMPTS && !this.signal?.aborted
+        && isImagePatchLimitRejection(request.providerName, attemptError)) {
+        const recovered = this.projectRejectedImages(request, true);
+        if (recovered !== request) {
+          request = recovered;
+          continue;
+        }
+      }
       if (!(attemptError instanceof ProviderRuntimeError)
         || !isRetryableProviderRuntimeError(attemptError, request)) {
         throw attemptError;
@@ -1297,7 +1333,7 @@ export class Thread<TContext = unknown, TOutput = unknown> {
     const { runMessages, runContext } = await this.prepareTurn();
 
     throwIfAborted(this.signal);
-    const request = await this.buildRuntimeRequest(runMessages);
+    let request = this.projectRejectedImages(await this.buildRuntimeRequest(runMessages));
     this.assertRuntimeRequestWithinHardWindow(request);
     let response: AssistantMessage | undefined;
     for (let attempt = 1; attempt <= MODEL_CALL_MAX_ATTEMPTS; attempt += 1) {
@@ -1306,15 +1342,23 @@ export class Thread<TContext = unknown, TOutput = unknown> {
       const startedAt = Date.now();
       let attemptError: unknown;
       let eventYielded = false;
+      let pendingStart: Extract<ThreadStreamEvent, {type: "start"}> | undefined;
 
       try {
         const stream = this.runtime.stream(request);
         for await (const event of stream) {
-          // pi-ai represents a pre-start provider failure as the stream's first
-          // terminal error event. Keep that event behind Panda's public boundary
-          // until the failed result has been classified for retry.
+          // An HTTP 200 can emit an empty start before an SSE rejection. Hold it
+          // until output arrives so a failed request can still recover safely.
+          if (!eventYielded && event.type === "start" && event.partial.content.length === 0) {
+            pendingStart = event;
+            continue;
+          }
           if (!eventYielded && event.type === "error") {
             continue;
+          }
+          if (pendingStart) {
+            yield pendingStart;
+            pendingStart = undefined;
           }
           eventYielded = true;
           yield event;
@@ -1345,6 +1389,14 @@ export class Thread<TContext = unknown, TOutput = unknown> {
         ...(response !== undefined ? {response} : {}),
         error: attemptError,
       });
+      if (!eventYielded && attempt < MODEL_CALL_MAX_ATTEMPTS && !this.signal?.aborted
+        && isImagePatchLimitRejection(request.providerName, attemptError)) {
+        const recovered = this.projectRejectedImages(request, true);
+        if (recovered !== request) {
+          request = recovered;
+          continue;
+        }
+      }
       if (eventYielded
         || !(attemptError instanceof ProviderRuntimeError)
         || !isRetryableProviderRuntimeError(attemptError, request)) {

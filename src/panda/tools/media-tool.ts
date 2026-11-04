@@ -16,7 +16,8 @@ import type {ToolResultPayload} from "../../kernel/agent/types.js";
 import type {JsonValue} from "../../lib/json.js";
 import type {DefaultAgentSessionContext} from "../../app/runtime/panda-session-context.js";
 import {resolveContextPath} from "../../app/runtime/panda-path-context.js";
-import {validateImageBytes} from "../../lib/image-validation.js";
+import {prepareImageForPrompt} from "../../lib/image-validation.js";
+import {renderImagePreviewNotice} from "../../prompts/runtime/image-preview.js";
 import {assertPathReadable} from "../../lib/fs.js";
 import {resolveToolArtifactMediaRoot} from "./artifact-paths.js";
 
@@ -58,8 +59,8 @@ async function writeDurablePdfPreview(
     .update(String(previewSize))
     .digest("hex");
   const destination = path.join(artifactDir, `${cacheKey}.png`);
-  const bytes = await readFile(previewPath);
-  const metadata = await validateImageBytes(bytes);
+  const metadata = await prepareImageForPrompt(await readFile(previewPath));
+  const bytes = metadata.bytes;
   await writeFile(destination, bytes);
 
   return {
@@ -74,11 +75,11 @@ async function imagePayload(filePath: string, originalPath: string): Promise<Too
   const bytes = await readFile(filePath);
   let metadata;
   try {
-    metadata = await validateImageBytes(bytes);
+    metadata = await prepareImageForPrompt(bytes);
   } catch (error) {
     throw new ToolError(`Unable to read image ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const {mimeType} = metadata;
+  const {originalMimeType: mimeType, originalWidth: width, originalHeight: height} = metadata;
 
   const details = withArtifactDetails({
     kind: "image",
@@ -86,16 +87,17 @@ async function imagePayload(filePath: string, originalPath: string): Promise<Too
     originalPath,
     mimeType,
     bytes: bytes.length,
-    ...(metadata.width !== undefined ? { width: metadata.width } : {}),
-    ...(metadata.height !== undefined ? { height: metadata.height } : {}),
+    ...(metadata.resized ? {previewWidth: metadata.width, previewHeight: metadata.height} : {}),
+    width,
+    height,
   }, {
     kind: "image",
     source: "view_media",
     path: filePath,
     mimeType,
     bytes: bytes.length,
-    ...(metadata.width !== undefined ? {width: metadata.width} : {}),
-    ...(metadata.height !== undefined ? {height: metadata.height} : {}),
+    width,
+    height,
     originalPath,
   });
 
@@ -106,15 +108,14 @@ async function imagePayload(filePath: string, originalPath: string): Promise<Too
         text: [
           `Image file: ${path.basename(filePath)}`,
           `Resolved path: ${filePath}`,
-          ...(metadata.width !== undefined && metadata.height !== undefined
-            ? [`Dimensions: ${metadata.width} x ${metadata.height}`]
-            : []),
+          `Dimensions: ${width} x ${height}`,
+          ...(metadata.resized ? [renderImagePreviewNotice(width, height, metadata.width, metadata.height)] : []),
         ].join("\n"),
       },
       {
         type: "image",
-        data: bytes.toString("base64"),
-        mimeType,
+        data: metadata.bytes.toString("base64"),
+        mimeType: metadata.mimeType,
       },
     ],
     details,

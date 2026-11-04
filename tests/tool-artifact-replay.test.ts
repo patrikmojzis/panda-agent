@@ -1,6 +1,8 @@
-import {mkdtemp, rm, writeFile} from "node:fs/promises";
+import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+
+import sharp from "sharp";
 
 import {describe, expect, it} from "vitest";
 
@@ -120,6 +122,35 @@ describe("tool artifact replay", () => {
         {type: "text", text: "PDF preview cached"},
         {type: "image", mimeType: "image/png"},
       ]);
+    } finally {
+      await rm(directory, {recursive: true, force: true});
+    }
+  });
+
+  it.each(["artifact", "legacy-inline"])("bounds oversized %s replay without rewriting originals", async (source) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "runtime-artifact-large-"));
+    try {
+      const imagePath = path.join(directory, "page.png");
+      const bytes = await sharp({create: {width: 1440, height: 28428, channels: 3, background: "white"}}).png().toBuffer();
+      await writeFile(imagePath, bytes);
+      const original = {
+        role: "toolResult" as const, toolCallId: "call-large", toolName: "view_media",
+        isError: false, timestamp: Date.now(),
+        content: source === "legacy-inline"
+          ? [{type: "image" as const, data: bytes.toString("base64"), mimeType: "image/png"}]
+          : [{type: "text" as const, text: "Original tool output"}],
+        details: {artifact: {kind: "image", source: "view_media", path: imagePath, mimeType: "image/png"}},
+      };
+      const replayed = await rehydrateToolArtifactMessage(original);
+      const attached = replayed.content.find(part => part.type === "image");
+      if (attached?.type !== "image") throw new Error("Expected image preview");
+      const preview = await sharp(Buffer.from(attached.data, "base64")).metadata();
+      expect(Math.ceil(preview.width! / 32) * Math.ceil(preview.height! / 32)).toBeLessThanOrEqual(30_000);
+      expect(replayed.details).toBe(original.details);
+      expect(replayed.content).toContainEqual({type: "text", text: expect.stringContaining("original file is unchanged")});
+      expect((await rehydrateToolArtifactMessage(replayed)).content).toEqual(replayed.content);
+      expect(original.content).toHaveLength(1);
+      expect(await readFile(imagePath)).toEqual(bytes);
     } finally {
       await rm(directory, {recursive: true, force: true});
     }

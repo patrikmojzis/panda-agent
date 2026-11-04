@@ -1312,6 +1312,8 @@ export class ThreadRuntimeCoordinator {
     let resumeState: ThreadResumeState | undefined;
     let autoCompactionAttemptedThisRun = false;
     let overflowRecoveryAttemptedThisRun = false;
+    // Executors are rebuilt after each tool step; keep rejected images suppressed for this run.
+    const rejectedImageHashes = new Set<string>();
     // Stop once is a bit too eager for Panda's current autonomy model.
     // Eligible input waves get one blind extra step before we finally let the
     // run go idle. Keep the source denylist small and intentional.
@@ -1398,8 +1400,8 @@ export class ThreadRuntimeCoordinator {
         // transaction with the run. Check immediately before it; all persisted
         // results are fenced again by their own SQL mutations.
         await this.store.assertRunActive(run.id);
-        const executor = new Thread(
-          this.buildThreadOptions(
+        const executor = new Thread({
+          ...this.buildThreadOptions(
             run,
             definition,
             finalTranscript,
@@ -1407,7 +1409,8 @@ export class ThreadRuntimeCoordinator {
             resumeState,
             transcript.records,
           ),
-        );
+          rejectedImageHashes,
+        });
 
         const step = runThreadStep(executor);
         let stepResult: ThreadStepResult | undefined;

@@ -3742,6 +3742,41 @@ describe("ThreadRuntimeCoordinator", () => {
     ]);
   });
 
+  it("keeps rejected images suppressed across durable tool steps without changing the transcript", async () => {
+    const image = {type: "image" as const, data: "b3JpZ2luYWw=", mimeType: "image/png"};
+    const original = {role: "user" as const, content: [image], timestamp: Date.now()};
+    const runtime = createMockRuntime(
+      createAssistantMessage([], {
+        stopReason: "error",
+        errorMessage: "The image you provided requires 40005 patches after processing, exceeding the limit of 30000.",
+      }),
+      createAssistantMessage([{type: "toolCall", id: "image-recovery-echo", name: "echo", arguments: {message: "continue with text"}}]),
+      message("continued without the rejected image"),
+    );
+    const store = new TestThreadRuntimeStore();
+    const registry = new TestThreadDefinitionRegistry().register("image-recovery", {
+      agent: new Agent({name: "image-recovery", instructions: "Inspect images or continue with text.", tools: [new EchoTool()]}),
+      model: "openai-codex/gpt-6-astra",
+      runtime,
+    });
+    await createRuntimeThread(store, {id: "thread-image-recovery", agentKey: "image-recovery"});
+    const coordinator = await createTestCoordinator({store, resolveDefinition: thread => registry.resolve(thread)});
+    await coordinator.submitInput("thread-image-recovery", {message: original, source: "heartbeat"});
+    await coordinator.waitForIdle("thread-image-recovery");
+
+    expect(runtime.complete).toHaveBeenCalledTimes(3);
+    const initial = runtime.complete.mock.calls[0]![0];
+    const afterTool = runtime.complete.mock.calls[2]![0];
+    expect(initial.context.messages[0]).toEqual(original);
+    expect(afterTool.context.messages[0]).toMatchObject({
+      role: "user",
+      content: [{type: "text", text: expect.stringContaining("Image input error:")}],
+    });
+    expect(afterTool.context.messages.at(-1)).toMatchObject({role: "toolResult", toolName: "echo", isError: false});
+    expect((await store.listRuns("thread-image-recovery"))[0]?.status).toBe("completed");
+    expect((await store.loadTranscriptHistory("thread-image-recovery"))[0]?.message).toEqual(original);
+  });
+
   it("exhausts bounded retries after a completed tool without replaying the tool", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});

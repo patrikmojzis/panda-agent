@@ -1,6 +1,8 @@
-import {mkdir, mkdtemp, realpath, rm, stat, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
+
+import sharp from "sharp";
 
 import {afterEach, describe, expect, it, vi} from "vitest";
 
@@ -104,6 +106,30 @@ describe("MediaTool", () => {
       });
     } finally {
       await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("attaches a bounded preview of a tall screenshot while preserving its source artifact", async () => {
+    const workspace = await mkdtemp(path.join(tmpdir(), "runtime-media-large-"));
+    try {
+      const imagePath = path.join(workspace, "page.png");
+      const bytes = await sharp({create: {width: 1440, height: 28428, channels: 3, background: "white"}}).png().toBuffer();
+      await writeFile(imagePath, bytes);
+      const result = await new MediaTool().run({path: "page.png"}, createRunContext({cwd: workspace})) as ToolResultPayload;
+      const attached = result.content.find(part => part.type === "image");
+      expect(attached?.type).toBe("image");
+      if (attached?.type !== "image") throw new Error("Expected image preview");
+      const preview = await sharp(Buffer.from(attached.data, "base64")).metadata();
+      expect(Math.ceil(preview.width! / 32) * Math.ceil(preview.height! / 32)).toBeLessThanOrEqual(30_000);
+      expect(preview.width! / preview.height!).toBeCloseTo(1440 / 28428, 3);
+      expect(result.content[0]).toMatchObject({type: "text", text: expect.stringContaining("original file is unchanged")});
+      expect(result.details).toMatchObject({
+        path: imagePath, width: 1440, height: 28428,
+        artifact: {path: imagePath, width: 1440, height: 28428, bytes: bytes.length},
+      });
+      expect(await readFile(imagePath)).toEqual(bytes);
+    } finally {
+      await rm(workspace, {recursive: true, force: true});
     }
   });
 

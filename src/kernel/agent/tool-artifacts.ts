@@ -2,7 +2,8 @@ import {readFile} from "node:fs/promises";
 
 import type {ToolResultMessage} from "@earendil-works/pi-ai";
 
-import {validateImageBytes} from "../../lib/image-validation.js";
+import {prepareImageForPrompt} from "../../lib/image-validation.js";
+import {renderImagePreviewNotice} from "../../prompts/runtime/image-preview.js";
 import {IMAGE_UNAVAILABLE_NOTICE} from "../../prompts/runtime/image-unavailable.js";
 import {readNonNegativeNumber, readPositiveInteger} from "../../lib/numbers.js";
 import {isRecord} from "../../lib/records.js";
@@ -121,10 +122,15 @@ export async function rehydrateToolArtifactMessage(
       continue;
     }
     try {
-      const {mimeType} = await validateImageBytes(Buffer.from(part.data, "base64"));
-      content.push(mimeType === part.mimeType ? part : {...part, mimeType});
+      const prepared = await prepareImageForPrompt(Buffer.from(part.data, "base64"));
+      content.push(prepared.resized ? {...part, data: prepared.bytes.toString("base64"), mimeType: prepared.mimeType}
+        : prepared.mimeType === part.mimeType ? part : {...part, mimeType: prepared.mimeType});
+      if (prepared.resized) {
+        const text = renderImagePreviewNotice(prepared.originalWidth, prepared.originalHeight, prepared.width, prepared.height);
+        if (!content.some(part => part.type === "text" && part.text.includes(text))) content.push({type: "text", text});
+      }
       hasImage = true;
-      changed ||= mimeType !== part.mimeType;
+      changed ||= prepared.resized || prepared.mimeType !== part.mimeType;
     } catch {
       unavailable = true;
       changed = true;
@@ -138,8 +144,12 @@ export async function rehydrateToolArtifactMessage(
   if (!hasImage && imagePath) {
     try {
       const bytes = await readFile(imagePath);
-      const {mimeType} = await validateImageBytes(bytes);
-      content.push({type: "image", data: bytes.toString("base64"), mimeType});
+      const prepared = await prepareImageForPrompt(bytes);
+      content.push({type: "image", data: prepared.bytes.toString("base64"), mimeType: prepared.mimeType});
+      if (prepared.resized) {
+        const text = renderImagePreviewNotice(prepared.originalWidth, prepared.originalHeight, prepared.width, prepared.height);
+        if (!content.some(part => part.type === "text" && part.text.includes(text))) content.push({type: "text", text});
+      }
       unavailable = false;
     } catch {
       unavailable = true;

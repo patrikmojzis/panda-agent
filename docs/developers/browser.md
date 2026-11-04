@@ -95,6 +95,21 @@ That split matters:
 - runner state is for browser continuity
 - core media paths are for artifact replay, TUI display, and user-facing outputs
 
+Model-facing image previews are bounded to 30,000 32×32 patches and 65,535 pixels
+per side. `view_media` and artifact replay resize oversized images in memory,
+preserving the original file, artifact path, and source dimensions. The attached
+notice reports preview dimensions; crop the original for fine detail or map
+preview coordinates back to it. This avoids the
+[image input rejection limit](https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements)
+used by models whose automatic image detail preserves original resolution.
+
+If OpenAI still rejects an image for exceeding its patch limit, the run retries
+with images from that rejected request replaced by an explicit model-facing
+error. This lets the agent crop or resize the source and continue. Rejected
+images remain withheld across steps of the run; source files and the stored
+transcript stay intact. Recovery is bounded and does not retry after streamed
+model output has already been exposed.
+
 ## Device Profiles
 
 Supported profiles:
