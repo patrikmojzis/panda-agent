@@ -167,11 +167,13 @@ describe("heartbeat prompt", () => {
   it("bounds legacy heartbeat guidance before adding it to every wake", () => {
     const guidance = "Original instructions\n" + "old note ".repeat(30_000) + "\nLatest obligation";
     const prompt = renderHeartbeatPrompt({...base, guidance});
-    expect(prompt.length).toBeLessThan(33_000);
+    expect(prompt.length).toBeGreaterThan(64_000);
+    expect(prompt.length).toBeLessThan(65_000);
     expect(prompt).toContain("Original instructions");
     expect(prompt).toContain("Latest obligation");
     expect(prompt).toContain("middle omitted from model context; stored original unchanged");
     expect(prompt).toContain("panda session prompt current read heartbeat --raw");
+    expect(prompt).toContain("Shorten this slot to at most 64000 characters.");
   });
 
   it("keeps legacy multiline and oversized reasons bounded and quoted as data", () => {

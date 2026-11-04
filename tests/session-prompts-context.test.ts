@@ -102,11 +102,13 @@ describe("SessionPromptsContext", () => {
       sections: ["session_prompts"],
     }));
 
-    expect(dump.length).toBeLessThan(65_000);
+    expect(dump.length).toBeGreaterThan(127_000);
+    expect(dump.length).toBeLessThan(129_000);
     expect(dump).toContain("Opening instructions");
     expect(dump).toContain("Latest decision");
     expect(dump).toContain("middle omitted from model context; stored original unchanged");
     expect(dump).toContain("panda session prompt current read memory --raw");
+    expect(dump).toContain("Shorten this slot to at most 64000 characters.");
     expect(prompts.map((prompt) => prompt.content)).toEqual([content, content]);
   });
 

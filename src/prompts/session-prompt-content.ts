@@ -1,4 +1,4 @@
-export const MAX_SESSION_PROMPT_CHARS = 32_000;
+export const MAX_SESSION_PROMPT_CHARS = 64_000;
 
 /** Bounds legacy prompt projection without changing the stored original. */
 export function renderSessionPromptContent(slug: string, content: string): string {

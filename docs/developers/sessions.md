@@ -80,7 +80,7 @@ Rules:
 
 - prompts are keyed by canonical `session_id`, so aliases resolve before reads/writes
 - content must be non-empty when set; `read` prints raw content, while `show` prints metadata plus content
-- each prompt slot is limited to 32,000 UTF-16 characters; set and all transforms validate the final content before saving, so repeated appends cannot bypass the limit. Rejected changes leave the previous prompt intact. Existing oversized prompts remain readable and can be shortened, replaced, or cleared.
+- each prompt slot is limited to 64,000 UTF-16 characters; set and all transforms validate the final content before saving, so repeated appends cannot bypass the limit. Rejected changes leave the previous prompt intact. Existing oversized prompts remain readable and can be shortened, replaced, or cleared.
 - prompts survive `/reset` because reset only swaps `current_thread_id`
 - new main sessions get the default fresh-start `brief`
 - new branch sessions copy `brief` and `heartbeat` from the main/source session; `memory` starts empty
@@ -88,7 +88,7 @@ Rules:
 - prompt-cache affinity includes rendered session prompts (`brief` and `memory`), while `heartbeat` affects only heartbeat wake guidance
 
 Legacy oversized prompts remain intact in storage. Model context and new
-heartbeat wakes render at most 32,000 characters per slot, retaining the beginning
+heartbeat wakes render at most 64,000 characters per slot, retaining the beginning
 and end with an explicit omission notice and instructions for reading the original
 in bounded excerpts. This keeps old accumulated prompts from blocking every run.
 
