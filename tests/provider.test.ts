@@ -39,9 +39,9 @@ describe("model selector", () => {
     });
 
     expect(resolveModelSelector("gpt")).toEqual({
-      canonical: "openai-codex/gpt-6-astra",
+      canonical: "openai-codex/gpt-6.2-astra",
       providerName: "openai-codex",
-      modelId: "gpt-6-astra",
+      modelId: "gpt-6.2-astra",
     });
 
     expect(resolveModelSelector("opus")).toEqual({
@@ -72,7 +72,7 @@ describe("model selector", () => {
   it("resolves the default selector from DEFAULT_MODEL and auth heuristics", () => {
     expect(resolveDefaultAgentModelSelector({
       DEFAULT_MODEL: "gpt",
-    })).toBe("openai-codex/gpt-6-astra");
+    })).toBe("openai-codex/gpt-6.2-astra");
 
     expect(resolveDefaultAgentModelSelector({
       ANTHROPIC_AUTH_TOKEN: "anthropic-oauth-token",
@@ -81,8 +81,11 @@ describe("model selector", () => {
 
     expect(resolveDefaultAgentModelSelector({
       OPENAI_OAUTH_TOKEN: "codex-oauth-token",
-      OPENAI_CODEX_MODEL: "gpt-6-astra",
-    })).toBe("openai-codex/gpt-6-astra");
+    })).toBe("openai-codex/gpt-6.2-astra");
+
+    expect(resolveDefaultAgentModelSelector({
+      OPENAI_API_KEY: "openai-api-key",
+    })).toBe("openai/gpt-6.2-astra");
 
     expect(resolveDefaultAgentModelSelector({
       ANTHROPIC_API_KEY: "anthropic-api-key",
@@ -206,9 +209,9 @@ describe("model selector", () => {
     ["openai", "openai-responses", "https://api.openai.com/v1", 1_050_000],
     ["openai-codex", "openai-codex-responses", "https://chatgpt.com/backend-api", 272_000],
   ] as const)("resolves Astra through %s", (providerName, api, baseUrl, contextWindow) => {
-    const selector = resolveModelSelector(`${providerName}/gpt-6-astra`);
+    const selector = resolveModelSelector(`${providerName}/gpt-6.2-astra`);
     expect(resolveProviderModel(selector.providerName, selector.modelId)).toMatchObject({
-      id: "gpt-6-astra",
+      id: "gpt-6.2-astra",
       provider: providerName,
       api,
       baseUrl,
@@ -222,7 +225,7 @@ describe("model selector", () => {
   it.each(["anthropic", "anthropic-oauth", "kimi-coding", "zai"] as const)(
     "does not enable Astra for %s",
     (providerName) => {
-      expect(() => resolveProviderModel(providerName, "gpt-6-astra")).toThrowError(ConfigurationError);
+      expect(() => resolveProviderModel(providerName, "gpt-6.2-astra")).toThrowError(ConfigurationError);
     },
   );
 });

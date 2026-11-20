@@ -24,7 +24,7 @@ Useful background docs:
 
 ### OpenAI models
 
-The `gpt` alias and OpenAI provider defaults use `gpt-6-astra` for daily work.
+The `gpt` alias and OpenAI provider defaults use `gpt-6.2-astra` for daily work.
 Use `gpt-6.1-terra` for speed and `gpt-6.1-sol` for routine work. Select them as
 `openai-codex/<model>` with Codex OAuth or `openai/<model>` with `OPENAI_API_KEY`.
 The account must have access; explicit session and environment overrides remain authoritative.
@@ -35,9 +35,9 @@ Panda supplies catalog entries while retaining the compatible pi-ai 0.80 runtime
 
 Codex hard windows are 272k for Astra and 500k for Sol/Terra, with operating
 windows of 200k and 340k respectively. API models use a 1.05M hard window and a
-272k operating window. These limits follow the current official model pages and
-pi-ai 1.5.0 Codex catalog; a catalog entry does not establish account access.
-See [Astra](https://developers.openai.com/api/docs/models/gpt-6-astra),
+272k operating window. Panda uses the default Astra window from the
+[Codex catalog](https://github.com/openai/codex/blob/076ac7856b/codex-rs/models-manager/models.json).
+See [Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra),
 [Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol), and
 [Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra).
 

@@ -57,7 +57,7 @@ function buildRuntimeOptions(request: LlmRuntimeRequest): SimpleStreamOptions {
     runtimeOptions.reasoning = request.thinking;
   }
 
-  if (["gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra"].includes(request.modelId)
+  if (["gpt-6.2-astra", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra"].includes(request.modelId)
     && (request.providerName === "openai" || request.providerName === "openai-codex")) {
     // Use a supported reasoning floor and omit sampling controls for GPT-6 reasoning calls.
     delete runtimeOptions.temperature;
