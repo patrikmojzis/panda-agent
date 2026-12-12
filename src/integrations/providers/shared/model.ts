@@ -8,7 +8,7 @@ import {getProviderConfig, type ProviderName} from "./provider.js";
 // API contracts: https://developers.openai.com/api/docs/models
 // Codex windows follow openai/codex's codex-rs/models-manager/models.json.
 const OPENAI_MODEL_FALLBACKS = {
-  "gpt-6.2-astra": {name: "GPT-6.2 Astra", codexWindow: 272_000, input: 8, output: 40, cacheRead: 0.4},
+  "gpt-6.3-astra": {name: "GPT-6.3 Astra", codexWindow: 272_000, input: 8, output: 40, cacheRead: 0.4},
   "gpt-6-astra": {name: "GPT-6 Astra", codexWindow: 272_000, input: 10, output: 50, cacheRead: 1},
   "gpt-6.1-sol": {name: "GPT-6.1 Sol", codexWindow: 500_000, input: 2, output: 10, cacheRead: 0.1},
   "gpt-6.1-terra": {name: "GPT-6.1 Terra", codexWindow: 500_000, input: 1, output: 5, cacheRead: 0.05},

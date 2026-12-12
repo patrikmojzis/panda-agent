@@ -19,7 +19,7 @@ vi.mock("@earendil-works/pi-ai/compat", async (importOriginal) => {
 });
 
 describe.each([
-  ["gpt-6.2-astra", 0.0008, 0.0004],
+  ["gpt-6.3-astra", 0.0008, 0.0004],
   ["gpt-6-astra", 0.001, 0.0005],
   ["gpt-6.1-sol", 0.0002, 0.0001],
   ["gpt-6.1-terra", 0.0001, 0.00005],

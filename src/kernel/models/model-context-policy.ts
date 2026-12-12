@@ -32,7 +32,7 @@ export const DEFAULT_MODEL_CONTEXT_POLICY: ModelContextPolicy = {
 };
 
 export const MODEL_CONTEXT_POLICY_RULES: readonly ModelContextPolicyRule[] = [
-  ...["gpt-6-astra", "gpt-6.2-astra"].map((match): ModelContextPolicyRule => ({
+  ...["gpt-6-astra", "gpt-6.3-astra"].map((match): ModelContextPolicyRule => ({
     kind: "exact",
     match,
     providerName: "openai-codex",
