@@ -1,12 +1,15 @@
 import {IMAGE_UNAVAILABLE_NOTICE} from "../src/prompts/runtime/image-unavailable.js";
-import {mkdtemp, rm, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, rm, writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import {describe, expect, it, vi} from "vitest";
 import type {AssistantMessage, ToolResultMessage} from "@earendil-works/pi-ai";
 
-import {Agent, BrowserTool, type LlmRuntime, stringToUserMessage} from "../src/index.js";
+import {createThreadDefinition} from "../src/app/runtime/thread-definition.js";
+import {readAudioContent} from "../src/kernel/agent/audio-content.js";
+import * as decoder from "../src/lib/media-clip.js";
+import {Agent, BrowserTool, MediaTool, type LlmRuntime, stringToUserMessage} from "../src/index.js";
 import {
     createCompactBoundaryMessage,
     projectTranscriptForInference,
@@ -447,6 +450,79 @@ describe("ThreadRuntimeCoordinator inference projection", () => {
       role: "assistant",
       content: [{type: "text", text: "old reply"}],
     });
+  });
+
+  it("keeps inbound and requested clips through tool steps, outside events, durable history and later runs", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "runtime-clips-"));
+    const file = path.join(directory, "agents/test/media/telegram/account/2026-12/recording.ogg");
+    const payload = path.join(directory, "payload");
+    const decode = vi.spyOn(decoder, "prepareMediaClip").mockResolvedValueOnce({
+      kind: "audio", totalSeconds: 2, startSeconds: 0, durationSeconds: 2, frames: [],
+      audio: {mimeType: "audio/mpeg", data: "dm9pY2U="},
+    }).mockResolvedValueOnce({
+      kind: "video", totalSeconds: 70, startSeconds: 30, durationSeconds: 10,
+      frames: [{seconds: 30, mimeType: "image/jpeg", data: "ZnJhbWU="}],
+      audio: {mimeType: "audio/mpeg", data: "c291bmQ="},
+    });
+    vi.stubEnv("DATA_DIR", directory);
+    vi.stubEnv("BASH_EXECUTION_MODE", "local");
+    const store = new TestThreadRuntimeStore();
+    const id = "clip-thread";
+    const events: unknown[] = [];
+    let coordinator: ThreadRuntimeCoordinator | undefined;
+    try {
+      await mkdir(path.dirname(file), {recursive: true});
+      await writeFile(file, "test");
+      await writeFile(payload, "test");
+      await store.createThread({id, sessionId: "clip-session"});
+      const runtime = createMockRuntime(
+        createAssistantMessage([{type: "toolCall", id: "read", name: "view_media",
+          arguments: {path: payload, startSeconds: 30, durationSeconds: 10}}]),
+        ...Array.from({length: 4}, () => createAssistantMessage([{type: "text", text: "done"}])),
+      );
+      const definition = createThreadDefinition({
+        thread: await store.getThread(id),
+        session: {id: "clip-session", agentKey: "test", metadata: {}},
+        tools: [new MediaTool()],
+        fallbackContext: {cwd: directory},
+      });
+      coordinator = await createTestCoordinator({
+        store,
+        resolveDefinition: () => ({...definition, llmContexts: [], model: "openai-codex/gpt-6.3-astra", runtime}),
+        onEvent: event => {events.push(event);},
+      });
+      await coordinator.submitInput(id, {
+        source: "telegram", identityId: "sender", message: stringToUserMessage("Voice note"),
+        metadata: {
+          route: {source: "telegram", connectorKey: "account"},
+          telegram: {media: [{source: "telegram", id: "recording", connectorKey: "account",
+            mimeType: "audio/ogg", localPath: file, sizeBytes: 4, createdAt: Date.UTC(2026, 11, 1)}]},
+        },
+      });
+      await coordinator.waitForIdle(id);
+      const blocks = (index: number) => runtime.complete.mock.calls.at(index)?.[0].context.messages
+        .flatMap((message: ThreadMessageRecord["message"]) => typeof message.content === "string" ? [] : message.content);
+      expect(blocks(0).map(readAudioContent).filter(Boolean)).toMatchObject([{data: "dm9pY2U="}]);
+      expect(blocks(1).map(readAudioContent).filter(Boolean)).toMatchObject([{data: "dm9pY2U="}, {data: "c291bmQ="}]);
+      expect(blocks(1)).toContainEqual({type: "image", data: "ZnJhbWU=", mimeType: "image/jpeg"});
+      expect(decode).toHaveBeenLastCalledWith(payload, expect.objectContaining({startSeconds: 30, durationSeconds: 10}));
+      const history = await store.loadTranscriptHistory(id);
+      expect(JSON.stringify([events, history])).not.toMatch(/ZnJhbWU=|dm9pY2U=|c291bmQ=/);
+      expect(history.find(record => record.message.role === "toolResult")?.message).toMatchObject({
+        content: [{type: "text", text: expect.stringContaining("Reopen")}],
+        details: {kind: "video", startSeconds: 30, durationSeconds: 10, totalSeconds: 70},
+      });
+      await coordinator.submitInput(id, {source: "tui", message: stringToUserMessage("next")});
+      await coordinator.waitForIdle(id);
+      expect(blocks(-1).some(readAudioContent)).toBe(false);
+      expect(JSON.stringify(blocks(-1))).not.toContain("ZnJhbWU=");
+      expect(decode).toHaveBeenCalledTimes(2);
+    } finally {
+      await coordinator?.stop();
+      decode.mockRestore();
+      vi.unstubAllEnvs();
+      await rm(directory, {recursive: true, force: true});
+    }
   });
 
   it("redacts browser screenshot image blocks before persisting the transcript", async () => {

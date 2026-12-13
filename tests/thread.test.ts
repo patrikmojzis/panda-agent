@@ -822,16 +822,17 @@ describe("Thread", () => {
       error: {...message(""), stopReason: "error", errorMessage: "fetch failed"},
     });
     const partialFailure = createAssistantMessageEventStream();
+    const failed: AssistantMessage = {...partial, stopReason: "error", errorMessage: "socket closed data:audio/mpeg;base64,Y2xpcA=="};
     partialFailure.push({
       type: "toolcall_end",
       contentIndex: 0,
       toolCall: partial.content[0] as Extract<AssistantMessage["content"][number], {type: "toolCall"}>,
-      partial,
+      partial: failed,
     });
     partialFailure.push({
       type: "error",
       reason: "error",
-      error: {...partial, stopReason: "error", errorMessage: "socket closed"},
+      error: failed,
     });
     const stream = vi.fn()
       .mockReturnValueOnce(initialFailure)
@@ -870,6 +871,8 @@ describe("Thread", () => {
       }
     }).rejects.toMatchObject({failureKind: "provider_transport_network"});
     expect(secondEvents.map((event) => event.type)).toEqual(["toolcall_end", "error"]);
+    expect(secondEvents[1]).toMatchObject({error: {errorMessage: "socket closed [redacted:data-uri]"}});
+    expect(JSON.stringify(secondEvents)).not.toContain("Y2xpcA==");
     expect(stream).toHaveBeenCalledTimes(3);
     expect(sideEffect).not.toHaveBeenCalled();
   });

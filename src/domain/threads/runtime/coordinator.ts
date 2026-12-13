@@ -44,6 +44,7 @@ import {
   applyImageProjectionForInference,
   projectTranscriptForInference,
 } from "../../../kernel/transcript/inference-projection.js";
+import {RunMedia} from "./run-media.js";
 import {rehydrateProjectedToolArtifacts} from "./tool-artifact-replay.js";
 import {isRecord} from "../../../lib/records.js";
 import {renderRuntimeAutonomyContext} from "../../../prompts/runtime/autonomy-context.js";
@@ -144,7 +145,9 @@ const IDLE_REROLL_SUPPRESSED_INPUT_SOURCES = new Set([
   "heartbeat",
 ]);
 
-function isPersistedThreadMessage(event: ThreadRunEvent): event is Extract<ThreadRunEvent, { role: string }> {
+type PersistedEvent = Extract<ThreadRunEvent, {role: string}>;
+
+function isPersistedThreadMessage(event: ThreadRunEvent): event is PersistedEvent {
   return "role" in event && (event.role === "assistant" || event.role === "toolResult");
 }
 
@@ -198,7 +201,7 @@ function buildRunContextValue(
   };
 }
 
-function sanitizePersistedMessage(message: Message, tools: Thread["agent"]["tools"]): Message {
+function sanitizePersistedMessage(message: PersistedEvent, tools: Thread["agent"]["tools"]): PersistedEvent {
   if (message.role === "assistant") {
     const content = message.content.map((block) => {
       if (block.type !== "toolCall") {
@@ -1314,6 +1317,7 @@ export class ThreadRuntimeCoordinator {
     let overflowRecoveryAttemptedThisRun = false;
     // Executors are rebuilt after each tool step; keep rejected images suppressed for this run.
     const rejectedImageHashes = new Set<string>();
+    const media = new RunMedia();
     // Stop once is a bit too eager for Panda's current autonomy model.
     // Eligible input waves get one blind extra step before we finally let the
     // run go idle. Keep the source denylist small and intentional.
@@ -1349,6 +1353,7 @@ export class ThreadRuntimeCoordinator {
 
         const thread = await this.store.getThread(threadId);
         const definition = await this.resolveDefinition(thread);
+        await media.admit(appliedInputs, definition, signal);
         const transcript = await this.store.loadActiveTranscript(threadId);
         if (this.options.sessionCompactionRequests) {
           const compacted = await processSessionCompaction({
@@ -1393,7 +1398,7 @@ export class ThreadRuntimeCoordinator {
         );
         const replayedTranscript = await rehydrateProjectedToolArtifacts(projectedTranscript);
         const finalTranscript = applyImageProjectionForInference(
-          replayedTranscript,
+          media.project(replayedTranscript),
           inferenceProjection?.dropImages,
         );
         // The provider call is an external side effect and cannot share a DB
@@ -1423,13 +1428,15 @@ export class ThreadRuntimeCoordinator {
               break;
             }
 
-            const event = next.value;
+            let event = next.value;
             if (isPersistedThreadMessage(event)) {
-              await this.store.appendRuntimeMessage(threadId, {
-                message: sanitizePersistedMessage(event, definition.agent.tools),
+              const message = sanitizePersistedMessage(event, definition.agent.tools);
+              const saved = await this.store.appendRuntimeMessage(threadId, {
+                message,
                 source: runtimeSourceForMessage(event),
                 runId: run.id,
               });
+              if (media.retainResult(saved.id, event)) event = message;
             }
 
             await this.emit({

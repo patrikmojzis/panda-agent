@@ -4,6 +4,7 @@ import type {JsonObject} from "./types.js";
 
 export interface RunContextOptions<TContext = unknown> {
   agent: Agent;
+  model?: string;
   toolCallId?: string;
   turn: number;
   maxTurns: number;
@@ -17,6 +18,7 @@ export interface RunContextOptions<TContext = unknown> {
 
 export class RunContext<TContext = unknown> {
   readonly agent: Agent;
+  readonly model?: string;
   readonly toolCallId?: string;
   readonly turn: number;
   readonly maxTurns: number;
@@ -29,6 +31,7 @@ export class RunContext<TContext = unknown> {
 
   constructor(options: RunContextOptions<TContext>) {
     this.agent = options.agent;
+    this.model = options.model;
     this.toolCallId = options.toolCallId;
     this.turn = options.turn;
     this.maxTurns = options.maxTurns;

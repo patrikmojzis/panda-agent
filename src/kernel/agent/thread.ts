@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
 
-import {isContextOverflow, type AssistantMessage, type Message, type ThinkingLevel, type ToolCall, type ToolResultMessage,} from "@earendil-works/pi-ai";
+import {isContextOverflow, type AssistantMessage, type AssistantMessageEvent, type Message, type ThinkingLevel, type ToolCall, type ToolResultMessage,} from "@earendil-works/pi-ai";
 
 import type {Agent} from "./agent.js";
 import {
@@ -38,6 +38,7 @@ import type {JsonValue, ThreadRunEvent, ThreadStreamEvent, ToolProgressEvent, To
 import {buildReplaySegments, trimReplaySegmentsToBudget,} from "../transcript/replay-segments.js";
 import {estimateVisibleMessageTokens} from "../transcript/token-estimation.js";
 import {isRecord} from "../../lib/records.js";
+import {redactErrorDataUri} from "../../lib/runtime-error-summary.js";
 
 export interface ThreadOptions<TContext = unknown, TOutput = unknown> {
   agent: Agent<TOutput>;
@@ -201,12 +202,27 @@ function truncateProviderErrorDetail(value: string): string {
 }
 
 function sanitizeProviderErrorDetail(value: string, stopReason?: string): string {
-  const normalized = value.replace(/\s+/g, " ").trim() || fallbackProviderFailureMessage(stopReason);
+  const normalized = redactErrorDataUri(value).replace(/\s+/g, " ").trim() || fallbackProviderFailureMessage(stopReason);
   return truncateProviderErrorDetail(normalized);
 }
 
+function redactProviderResponseError(response: AssistantMessage): AssistantMessage {
+  if (!response.errorMessage) return response;
+  const errorMessage = redactErrorDataUri(response.errorMessage);
+  return errorMessage === response.errorMessage ? response : {...response, errorMessage};
+}
+
+function redactProviderStreamError(event: AssistantMessageEvent): AssistantMessageEvent {
+  if (event.type === "error") return {...event, error: redactProviderResponseError(event.error)};
+  if (!("partial" in event)) return event;
+  // pi-ai can attach the terminal error to a partial object after yielding it.
+  const {errorMessage: _error, ...partial} = event.partial;
+  return {...event, partial};
+}
+
 interface ProviderFailureDetails {
-  rawMessage: string;
+  classificationMessage: string;
+  redacted: boolean;
   providerMessage: string;
   status?: number;
   requestId?: string;
@@ -330,14 +346,16 @@ function buildProviderFailureDetails(
     nestedParsedError,
   ];
 
+  const message = readErrorStringFieldFromSources(messageSources, ["message"]) ?? rawMessage;
+  const requestId = readErrorStringFieldFromSources(metadataSources, ["requestID", "requestId", "request_id"]);
+  const safeMessage = redactErrorDataUri(rawMessage);
+  const safeRequestId = requestId && redactErrorDataUri(requestId);
   return {
-    rawMessage,
-    providerMessage: sanitizeProviderErrorDetail(
-      readErrorStringFieldFromSources(messageSources, ["message"]) ?? rawMessage,
-      stopReason,
-    ),
+    classificationMessage: safeMessage,
+    redacted: safeMessage !== rawMessage || safeRequestId !== requestId || redactErrorDataUri(message) !== message,
+    providerMessage: sanitizeProviderErrorDetail(message, stopReason),
     status: readErrorNumberFieldFromSources(metadataSources, ["status", "statusCode"]),
-    requestId: readErrorStringFieldFromSources(metadataSources, ["requestID", "requestId", "request_id"]),
+    requestId: safeRequestId,
     providerCode: readErrorStringFieldFromSources(messageSources, ["code"]),
     providerType: readErrorStringFieldFromSources(messageSources, ["type"]),
   };
@@ -661,18 +679,24 @@ function wrapClassifiedProviderFailure(
   startedAt: number,
 ): ProviderRuntimeError | null {
   if (error instanceof ProviderRuntimeError) {
+    const message = redactErrorDataUri(error.message);
+    const providerMessage = error.providerMessage && redactErrorDataUri(error.providerMessage);
+    const requestId = error.requestId && redactErrorDataUri(error.requestId);
+    if (message !== error.message || providerMessage !== error.providerMessage || requestId !== error.requestId) {
+      return new ProviderRuntimeError(message, {...error, providerMessage, requestId, cause: undefined});
+    }
     return error;
   }
 
   const details = buildProviderFailureDetails(error);
   const failureKind = classifyProviderRuntimeFailure({
-    message: details.rawMessage,
+    message: details.classificationMessage,
     signal: request.signal,
     status: details.status,
     providerCode: details.providerCode,
     providerType: details.providerType,
   });
-  if (failureKind === "provider_error") {
+  if (failureKind === "provider_error" && !details.redacted) {
     return null;
   }
 
@@ -683,7 +707,7 @@ function wrapClassifiedProviderFailure(
     startedAt,
     status: details.status,
     requestId: details.requestId,
-    cause: error,
+    cause: details.redacted ? undefined : error,
   });
 }
 
@@ -701,7 +725,7 @@ function throwIfAssistantResponseFailed(
     response.stopReason,
   );
   const failureKind = classifyProviderRuntimeFailure({
-    message: details.rawMessage,
+    message: details.classificationMessage,
     stopReason: response.stopReason,
     signal: request.signal,
     status: details.status,
@@ -788,6 +812,7 @@ export class Thread<TContext = unknown, TOutput = unknown> {
   createRunContext(runMessages: Message[]): RunContext<TContext> {
     return new RunContext({
       agent: this.agent,
+      model: this.model,
       turn: this.turnCount,
       maxTurns: this.maxTurns,
       messages: runMessages,
@@ -945,6 +970,7 @@ export class Thread<TContext = unknown, TOutput = unknown> {
 
       const toolRunContext = new RunContext({
         agent: runContext.agent,
+        model: this.model,
         toolCallId: call.id,
         turn: runContext.turn,
         maxTurns: runContext.maxTurns,
@@ -1219,7 +1245,7 @@ export class Thread<TContext = unknown, TOutput = unknown> {
         tools: this.agent.tools,
         startedAt: input.startedAt,
         finishedAt: Date.now(),
-        ...(input.response !== undefined ? {response: input.response} : {}),
+        ...(input.response !== undefined ? {response: redactProviderResponseError(input.response)} : {}),
         ...(input.error !== undefined ? {error: input.error} : {}),
       });
     } catch (error) {
@@ -1357,11 +1383,11 @@ export class Thread<TContext = unknown, TOutput = unknown> {
             continue;
           }
           if (pendingStart) {
-            yield pendingStart;
+            yield redactProviderStreamError(pendingStart);
             pendingStart = undefined;
           }
           eventYielded = true;
-          yield event;
+          yield redactProviderStreamError(event);
         }
         response = await stream.result();
       } catch (error) {

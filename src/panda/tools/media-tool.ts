@@ -8,6 +8,9 @@ import {promisify} from "node:util";
 import type {ToolResultMessage} from "@earendil-works/pi-ai";
 import {z} from "zod";
 
+import {isClipBlock} from "../../kernel/agent/audio-content.js";
+import {CLIP_OMITTED, CLIP_UNSUPPORTED, MEDIA_TOOL_DESCRIPTION} from "../../prompts/runtime/media-clip.js";
+import {clipPayload, supportsMediaClips} from "./media-clip.js";
 import {Tool} from "../../kernel/agent/tool.js";
 import {ToolError} from "../../kernel/agent/exceptions.js";
 import type {RunContext} from "../../kernel/agent/run-context.js";
@@ -23,6 +26,9 @@ import {resolveToolArtifactMediaRoot} from "./artifact-paths.js";
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_PDF_PREVIEW_SIZE = 1600;
+const CLIP_EXTENSIONS = new Set([
+  ".aac", ".bin", ".flac", ".m4a", ".m4v", ".mka", ".mkv", ".mov", ".mp3", ".mp4", ".oga", ".ogg", ".opus", ".wav", ".webm",
+]);
 const IMAGE_EXTENSIONS = new Map<string, string>([
   [".png", "image/png"],
   [".jpg", "image/jpeg"],
@@ -208,11 +214,12 @@ export class MediaTool<TContext = DefaultAgentSessionContext> extends Tool<typeo
     path: z.string().trim().min(1).describe(
       "Absolute path or path relative to the current working directory. In remote bash mode, agent-home runner paths are translated automatically.",
     ),
+    startSeconds: z.number().nonnegative().optional().describe("Start of the recording window in seconds."),
+    durationSeconds: z.number().positive().optional().describe("Up to 120 seconds of audio or 30 seconds of video."),
   });
 
   name = "view_media";
-  description =
-    "Read an image or PDF file. Images are attached directly. PDFs are attached as preview images generated from the file.";
+  description = MEDIA_TOOL_DESCRIPTION;
   schema = MediaTool.schema;
 
   private readonly pdfPreviewSize: number;
@@ -231,6 +238,9 @@ export class MediaTool<TContext = DefaultAgentSessionContext> extends Tool<typeo
       return message;
     }
 
+    if (message.content.some(isClipBlock)) {
+      return {...message, content: [{type: "text", text: CLIP_OMITTED}]};
+    }
     return stripToolArtifactInlineImages(message);
   }
 
@@ -257,8 +267,21 @@ export class MediaTool<TContext = DefaultAgentSessionContext> extends Tool<typeo
       );
     }
 
+    // Gateway v2 stores uploads as an extensionless payload. The decoder verifies the actual streams.
+    if (!extension || CLIP_EXTENSIONS.has(extension)) {
+      if (run.model && !supportsMediaClips(run.model)) throw new ToolError(CLIP_UNSUPPORTED);
+      try {
+        return await clipPayload(resolvedPath, {
+          startSeconds: args.startSeconds, durationSeconds: args.durationSeconds, signal: run.signal,
+        });
+      } catch (error) {
+        run.signal?.throwIfAborted();
+        throw new ToolError(`Unable to read recording: ${error instanceof Error ? error.message : "decode failed"}`);
+      }
+    }
+
     throw new ToolError(
-      `Unsupported file type for ${resolvedPath}. Supported types are images (${[...IMAGE_EXTENSIONS.keys()].join(", ")}) and .pdf.`,
+      `Unsupported file type for ${resolvedPath}. Supported types are images (${[...IMAGE_EXTENSIONS.keys()].join(", ")}), .pdf, audio and video.`,
     );
   }
 }

@@ -125,7 +125,7 @@ export async function streamGatewayAttachmentUploadRequest(input: {
   return {
     filename: input.headers.filename,
     idempotencyKey: input.headers.idempotencyKey,
-    ...mime.finish(),
+    ...await mime.finish(input.localPath, input.expiresAt),
     sha256,
     sizeBytes,
   };

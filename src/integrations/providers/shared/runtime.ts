@@ -3,15 +3,17 @@ import {cleanupSessionResources, type SimpleStreamOptions} from "@earendil-works
 
 import type {LlmRuntime, LlmRuntimeRequest} from "../../../kernel/agent/runtime.js";
 import {resolveProviderApiKey} from "./auth.js";
+import {prepareCodexAudio, supportsCodexAudio} from "./codex-audio.js";
 import {resolveProviderModel} from "./model.js";
 import {IMAGE_UNAVAILABLE_NOTICE} from "../../../prompts/runtime/image-unavailable.js";
 
 const DEFAULT_MODEL_TIMEOUT_MS = 600_000;
 
-function providerContext(context: LlmRuntimeRequest["context"]): LlmRuntimeRequest["context"] {
-  return {
-    ...context,
-    messages: context.messages.map(message => {
+function prepareProviderRequest(request: LlmRuntimeRequest) {
+  const options = buildRuntimeOptions(request);
+  const context = {
+    ...request.context,
+    messages: request.context.messages.map(message => {
       if (message.role === "assistant" || typeof message.content === "string") return message;
       const content = message.content.map(part => {
         if (part.type !== "image") return part;
@@ -25,6 +27,9 @@ function providerContext(context: LlmRuntimeRequest["context"]): LlmRuntimeReque
       return {...message, content};
     }),
   };
+  return supportsCodexAudio(request.providerName, request.modelId)
+    ? prepareCodexAudio(context, options)
+    : {context, options};
 }
 
 function resolveModelTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
@@ -80,12 +85,12 @@ export class PiAiRuntime implements LlmRuntime {
     const model = resolveProviderModel(request.providerName, request.modelId);
     const timeoutMs = resolveModelTimeoutMs();
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
-    const options = buildRuntimeOptions(request);
+    const {context, options} = prepareProviderRequest(request);
     options.signal = request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal;
 
     let response;
     try {
-      response = await completeSimple(model, providerContext(request.context), options);
+      response = await completeSimple(model, context, options);
     } catch (error) {
       if (timeoutSignal.aborted && request.signal?.aborted !== true) {
         throw new Error(`Provider request timed out after ${timeoutMs}ms`, {cause: error});
@@ -100,7 +105,8 @@ export class PiAiRuntime implements LlmRuntime {
 
   stream(request: LlmRuntimeRequest) {
     const model = resolveProviderModel(request.providerName, request.modelId);
-    return streamSimple(model, providerContext(request.context), buildRuntimeOptions(request));
+    const {context, options} = prepareProviderRequest(request);
+    return streamSimple(model, context, options);
   }
 }
 

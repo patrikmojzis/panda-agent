@@ -94,6 +94,11 @@ RUN --mount=type=cache,id=panda-pnpm-store,target=/pnpm/store,sharing=locked \
 
 FROM node-base AS app
 
+RUN --mount=type=cache,id=panda-apt-cache,target=/var/cache/apt,sharing=locked \
+  --mount=type=cache,id=panda-apt-lists,target=/var/lib/apt/lists,sharing=locked \
+  apt-get -o Acquire::Retries=4 update \
+  && apt-get -o Acquire::Retries=4 install -y --no-install-recommends ffmpeg
+
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist

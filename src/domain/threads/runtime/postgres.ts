@@ -59,7 +59,7 @@ import {
     type ThreadRuntimeStateUpdate,
     DEFAULT_THREAD_RUN_ABORT_REASON,
 } from "./types.js";
-import type {MediaDescriptor} from "../../channels/types.js";
+import {readSourceMediaFromMessage} from "./channel-media.js";
 import {buildSessionTableNames, type SessionTableNames} from "../../sessions/postgres-shared.js";
 import {buildSessionRouteTableNames, type SessionRouteTableNames} from "../../sessions/routes/postgres-shared.js";
 import {POSTGRES_CONNECTOR_LEASE_TABLE} from "../../connector-leases/postgres-schema.js";
@@ -95,70 +95,6 @@ interface PostgresThreadRuntimeStoreOptions {
 const MAX_CHANNEL_MEDIA_SCAN_ROWS = 5_000;
 const DEFAULT_TRANSCRIPT_PAGE_SIZE = 200;
 const MAX_TRANSCRIPT_PAGE_SIZE = 500;
-
-function readMediaDescriptor(value: unknown): MediaDescriptor | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-
-  const record = value as Record<string, unknown>;
-  if (
-    typeof record.id !== "string"
-    || !record.id.trim()
-    || typeof record.source !== "string"
-    || !record.source.trim()
-    || typeof record.connectorKey !== "string"
-    || !record.connectorKey.trim()
-    || typeof record.mimeType !== "string"
-    || !record.mimeType.trim()
-    || typeof record.sizeBytes !== "number"
-    || !Number.isFinite(record.sizeBytes)
-    || typeof record.localPath !== "string"
-    || !record.localPath.trim()
-    || typeof record.createdAt !== "number"
-    || !Number.isFinite(record.createdAt)
-  ) {
-    return null;
-  }
-
-  return {
-    id: record.id,
-    source: record.source,
-    connectorKey: record.connectorKey,
-    mimeType: record.mimeType,
-    sizeBytes: record.sizeBytes,
-    localPath: record.localPath,
-    ...(typeof record.originalFilename === "string" && record.originalFilename.trim()
-      ? {originalFilename: record.originalFilename}
-      : {}),
-    ...(typeof record.metadata === "object" && record.metadata !== null && !Array.isArray(record.metadata)
-      ? {metadata: record.metadata as MediaDescriptor["metadata"]}
-      : {}),
-    createdAt: record.createdAt,
-  };
-}
-
-function readSourceMediaFromMessage(message: ThreadMessageRecord, source: string): readonly MediaDescriptor[] {
-  const metadata = message.metadata;
-  if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata)) {
-    return [];
-  }
-
-  const sourceMetadata = (metadata as Record<string, unknown>)[source];
-  if (typeof sourceMetadata !== "object" || sourceMetadata === null || Array.isArray(sourceMetadata)) {
-    return [];
-  }
-
-  const media = (sourceMetadata as Record<string, unknown>).media;
-  if (!Array.isArray(media)) {
-    return [];
-  }
-
-  return media.flatMap((entry) => {
-    const descriptor = readMediaDescriptor(entry);
-    return descriptor ? [descriptor] : [];
-  });
-}
 
 function parseThreadSummaryCount(row: Record<string, unknown>, column: string): {
   threadId: string;

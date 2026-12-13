@@ -121,6 +121,19 @@ function buildRelativeMediaDirectory(source: string, connectorKey: string, creat
   );
 }
 
+/** Verify the resolved file is the agent's relocated attachment, including its connector and partition. */
+export async function resolveStoredMediaPath(
+  rootDir: string,
+  media: MediaDescriptor,
+  accessiblePath: string,
+): Promise<string | undefined> {
+  const relative = buildRelativeMediaDirectory(media.source, media.connectorKey, new Date(media.createdAt));
+  const [root, file] = await Promise.all([fs.realpath(rootDir), fs.realpath(accessiblePath)]);
+  if (path.dirname(file) !== path.join(root, relative) || path.parse(file).name !== media.id) return;
+  const stat = await fs.stat(file);
+  return stat.isFile() && stat.size === media.sizeBytes ? file : undefined;
+}
+
 function resolveIdempotentMediaIdentity(
   input: Pick<WriteMediaInput, "idempotencyKey" | "createdAt">,
   source: string,

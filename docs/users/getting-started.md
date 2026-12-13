@@ -41,6 +41,27 @@ See [Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra),
 [Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol), and
 [Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra).
 
+### Voice notes and recordings
+
+With `openai-codex/gpt-6.3-astra`, Panda sends audio through Codex OAuth.
+Video uses up to eight sampled frames with timestamps and the original
+soundtrack when present. Short visual events can fall between samples.
+The Docker app includes FFmpeg and ffprobe. Local installs need both tools
+on `PATH` with the `fd` protocol enabled.
+
+For recognized Telegram, Discord and WhatsApp senders, Panda attaches the
+first eligible recording from each of the two newest messages with clips in
+the current run. The agent can open additional files with `view_media`,
+including Gateway v2 uploads and email attachments fetched into its workspace.
+The chat widget remains text-only. Other model selections keep file references
+and existing tools. Panda does not automatically switch providers.
+
+Each local file can be up to 32 MiB, subject to tighter channel upload limits.
+A preview covers up to 120 seconds of audio or 30 seconds of video. Ask for
+a later timestamp to inspect another section. Only file references and preview
+metadata persist in the transcript. A subsequent run can reopen the file
+while the original is available.
+
 ## The Model
 
 Panda keeps these separate on purpose:

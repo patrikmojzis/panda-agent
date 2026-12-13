@@ -122,7 +122,7 @@ class RecoveringRuntime implements LlmRuntime {
       status: 503,
       retryable: true,
       failureKind: "provider_server_error",
-      providerMessage: "temporary provider failure requestId=req-sensitive-value",
+      providerMessage: "temporary provider failure requestId=req-sensitive-value data:audio/mpeg;base64,a429x",
     }))
     .mockResolvedValue(assistant());
 
@@ -260,7 +260,7 @@ describe("model call flight recorder", () => {
 
   it("assigns distinct attempt ordinals across a successful provider retry", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
     const sink = new CapturingSink();
     const recorder = new BufferedModelCallRecorder({sink, successSnapshotSampleRate: 0});
     const runtime = new RecoveringRuntime();
@@ -273,11 +273,37 @@ describe("model call flight recorder", () => {
     expect(sink.attempts[0]?.snapshot).toBeDefined();
     expect(sink.attempts[1]?.snapshot).toBeUndefined();
     expect(JSON.stringify(sink.attempts[0]?.failure)).not.toContain("req-sensitive-value");
+    expect(JSON.stringify([warning.mock.calls, sink.attempts])).not.toContain("a429x");
     const providerRequest = runtime.complete.mock.calls[0]?.[0];
     expect(providerRequest?.trace).not.toHaveProperty("llmContextDump");
     expect(providerRequest?.trace?.llmContextSections?.[0]).not.toHaveProperty("content");
     expect(providerRequest?.trace?.llmContextSections?.[0]).not.toHaveProperty("dump");
     expect(providerRequest?.trace?.llmContextSections?.[0]).not.toHaveProperty("promptCacheKeyPart");
+  });
+
+  it.each(["response", "throw"] as const)("removes echoed audio from provider errors and traces on %s", async mode => {
+    const sink = new CapturingSink();
+    const recorder = new BufferedModelCallRecorder({sink});
+    const runtime = new CompleteRuntime();
+    const uri = "data:audio/ogg;codecs=opus;base64,Y2xpcA==\ncmVzdA==";
+    const message = `Invalid input ${uri}`;
+    if (mode === "response") {
+      runtime.complete.mockResolvedValue({...assistant(), stopReason: "error", errorMessage: message});
+    } else {
+      runtime.complete.mockRejectedValue(Object.assign(new Error(message), {requestId: uri}));
+    }
+
+    const error = await drainThread(createThread(runtime, recorder)).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(ProviderRuntimeError);
+    const failure = error as ProviderRuntimeError;
+    expect(failure.providerMessage).toBe("Invalid input [redacted:data-uri]");
+    expect(failure.cause).toBeUndefined();
+    expect(JSON.stringify([failure.message, failure.requestId])).not.toMatch(/data:audio|Y2xpcA|cmVzdA/);
+    expect(runtime.complete).toHaveBeenCalledOnce();
+    recorder.observeModelCall(createObservation({error: Object.assign(new Error(message), {name: message})}));
+    await recorder.flush();
+    expect(sink.attempts).toHaveLength(2);
+    expect(JSON.stringify(sink.attempts)).not.toMatch(/data:audio|Y2xpcA|cmVzdA/);
   });
 
   it("bounds malformed failure metadata before it reaches indexed columns", async () => {

@@ -1,4 +1,8 @@
+import {inspectMediaClip} from "../../lib/media-clip.js";
 import {GatewayHttpError} from "./http-body.js";
+
+const SIGNATURE_BYTES = 64;
+const WEBM_DOC_TYPE = Buffer.from("\x42\x82\x84webm", "latin1");
 
 export function normalizeGatewayMimeType(value: string): string {
   return value.split(";", 1)[0]?.trim().toLowerCase() ?? "";
@@ -25,16 +29,39 @@ function sniffBinaryMimeType(bytes: Buffer): string | undefined {
   if (bytes.subarray(0, 5).toString("ascii") === "%PDF-") {
     return "application/pdf";
   }
-  if (bytes.subarray(0, 4).toString("ascii") === "OggS") {
-    return "audio/ogg";
+  return undefined;
+}
+
+function sniffClipContainer(bytes: Buffer): string | undefined {
+  const magic = bytes.toString("latin1", 0, 4);
+  if (magic === "OggS") return "ogg";
+  if (magic === "RIFF" && bytes.toString("latin1", 8, 12) === "WAVE") return "wav";
+  // ffprobe groups Matroska with WebM and QuickTime/3GP with MP4.
+  if (startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return bytes.includes(WEBM_DOC_TYPE) ? "webm" : "matroska";
+  if (bytes.length >= 12 && bytes.toString("latin1", 4, 8) === "ftyp") {
+    const brand = bytes.toString("latin1", 8, 12);
+    return /^(iso[m2-9]|mp4[12]|M4[AVB] |avc1|dash|MSNV)$/.test(brand) ? "mp4" : "mov";
   }
-  if (bytes.subarray(0, 3).toString("ascii") === "ID3" || (bytes[0] === 0xff && bytes[1] !== undefined && (bytes[1] & 0xe0) === 0xe0)) {
-    return "audio/mpeg";
-  }
-  if (bytes.length >= 12 && bytes.subarray(4, 8).toString("ascii") === "ftyp") {
-    return "audio/mp4";
+  if (magic.startsWith("ID3") || (bytes[0] === 0xff && bytes[1] !== undefined && (bytes[1] & 0xe0) === 0xe0)) {
+    return "mp3";
   }
   return undefined;
+}
+
+// A container signature alone cannot distinguish a voice note from a video with a soundtrack.
+async function inspectClipMimeType(filePath: string, container: string, mimeType: string, expiresAt: number): Promise<string> {
+  const signal = AbortSignal.timeout(Math.max(0, expiresAt - Date.now()));
+  const clip = await inspectMediaClip(filePath, {signal}).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      throw new GatewayHttpError(503, "Media inspection is unavailable.");
+    }
+    return null;
+  });
+  if (signal.aborted || Date.now() >= expiresAt) throw new GatewayHttpError(408, "Attachment upload deadline exceeded.");
+  if (!clip || !clip.formatName.split(",").includes(container) || (mimeType === "audio/opus" && clip.audioCodec !== "opus")) {
+    throw new GatewayHttpError(415, "Invalid or unsupported media attachment.");
+  }
+  return `${clip.kind}/${container === "mp3" ? "mpeg" : container}`;
 }
 
 function declaredMimeCompatibleWithSniffed(declared: string, sniffed: string): boolean {
@@ -82,12 +109,20 @@ export function createGatewayAttachmentMimeValidator(mimeType: string) {
   };
   return {
     update(bytes: Buffer): void {
-      if (prefix.length < 12) prefix = Buffer.concat([prefix, bytes.subarray(0, 12 - prefix.length)]);
+      if (prefix.length < SIGNATURE_BYTES) prefix = Buffer.concat([prefix, bytes.subarray(0, SIGNATURE_BYTES - prefix.length)]);
       if (textValid) {
         try { inspectText(decoder.decode(bytes, {stream: true})); } catch { textValid = false; }
       }
     },
-    finish(): {mimeType: string; sniffedMimeType?: string} {
+    async finish(filePath: string, expiresAt: number) {
+      const container = sniffClipContainer(prefix);
+      const declaredClip = mimeType.startsWith("audio/") || mimeType.startsWith("video/");
+      if (container || declaredClip) {
+        if (!container || !declaredClip) {
+          throw new GatewayHttpError(415, "Attachment Content-Type does not match the file signature.");
+        }
+        return assertCompatibleMime(mimeType, await inspectClipMimeType(filePath, container, mimeType, expiresAt));
+      }
       if (textValid) {
         try { inspectText(decoder.decode()); } catch { textValid = false; }
       }

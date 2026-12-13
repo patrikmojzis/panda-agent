@@ -2,6 +2,12 @@ const DEFAULT_RUNTIME_ERROR_SUMMARY_MAX_CHARS = 260;
 
 const FAILURE_KIND_PATTERN = /\s*\bfailureKind=[a-z_]+\b\s*/gi;
 
+/** Discard echoed file data, including any wrapped or truncated continuation. */
+export function redactErrorDataUri(value: string): string {
+  const start = value.search(/data:[^,\r\n]{0,256};base64,/i);
+  return start < 0 ? value : `${value.slice(0, start)}[redacted:data-uri]`;
+}
+
 const UNSAFE_MARKERS = [
   /\b(?:request|response)\s+bod(?:y|ies)\s*[:=]/i,
   /\b(?:raw\s+)?(?:prompt|prompts|transcript|transcripts|context|messages|metadata|headers|body|payload|tool\s*args?|tool\s*arguments?|tool\s*results?|stdout|stderr|db\s+row)\s*[:=]/i,

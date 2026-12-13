@@ -43,10 +43,10 @@
       "sha256": "ece8c66c0db5d6dd57e8ddaab0ea72ef662113a9f02c0d73b114cca1f6d65c5a"
     },
     {
-      "bytes": 11082,
-      "lines": 266,
+      "bytes": 11324,
+      "lines": 270,
       "path": "src/app/runtime/thread-definition.ts",
-      "sha256": "309be65db05286d68450f37cf6bdcbf541ad6f1ddcf86ddd7c53982bc206bf27"
+      "sha256": "7e617c008ef0b055f06038d58d77cfde9ba0f597579006fdb00e42033580d51a"
     },
     {
       "bytes": 1490,
@@ -395,6 +395,12 @@
       "lines": 1,
       "path": "src/prompts/runtime/image-unavailable.ts",
       "sha256": "000fdfb7ce8cb12d7815d5efb46ee7565216d9c5332ebd8a9b6612828e75f413"
+    },
+    {
+      "bytes": 1487,
+      "lines": 22,
+      "path": "src/prompts/runtime/media-clip.ts",
+      "sha256": "3ed85da83c5a17ded11d17f412bf2a893c7488de51061d0268381c7db4b134b5"
     },
     {
       "bytes": 1128,
@@ -899,16 +905,26 @@
       }
     },
     {
-      "description": "Read an image or PDF file. Images are attached directly. PDFs are attached as preview images generated from the file.",
+      "description": "Read an image, PDF preview, audio recording or sampled video with sound. On Codex Astra 6.3, use startSeconds to inspect later sections of a recording. Use attached clips directly without a separate transcription service.",
       "name": "view_media",
       "parameters": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "durationSeconds": {
+            "description": "Up to 120 seconds of audio or 30 seconds of video.",
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
           "path": {
             "description": "Absolute path or path relative to the current working directory. In remote bash mode, agent-home runner paths are translated automatically.",
             "minLength": 1,
             "type": "string"
+          },
+          "startSeconds": {
+            "description": "Start of the recording window in seconds.",
+            "minimum": 0,
+            "type": "number"
           }
         },
         "required": [

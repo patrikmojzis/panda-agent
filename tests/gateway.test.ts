@@ -6,6 +6,7 @@ import path from "node:path";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {DataType, newDb} from "pg-mem";
 
+import {resolveContextPath} from "../src/app/runtime/panda-path-context.js";
 import {PostgresAgentStore} from "../src/domain/agents/index.js";
 import {GatewayDeliveryTargetUnavailableError, PostgresGatewayStore} from "../src/domain/gateway/postgres.js";
 import {ensurePostgresGatewaySchema} from "../src/domain/gateway/postgres-schema.js";
@@ -20,6 +21,7 @@ import {startGatewayWorker} from "../src/integrations/gateway/worker.js";
 import {installGatewayTestSchema} from "./helpers/gateway-schema.js";
 import {seedPendingThreadInput} from "./helpers/thread-runtime-fixtures.js";
 import {hashOpaqueToken} from "../src/lib/opaque-tokens.js";
+import * as mediaClip from "../src/lib/media-clip.js";
 
 describe("Panda gateway", () => {
   const pools: Array<{end(): Promise<void>}> = [];
@@ -668,6 +670,56 @@ describe("Panda gateway", () => {
         },
       });
     } finally {
+      await closeHarness(harness);
+      await fs.rm(dataDir, {recursive: true, force: true});
+    }
+  });
+
+  it("binds a verified video to a v2 event after rejecting the same upload mislabeled as audio", async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "panda-gateway-video-"));
+    const harness = await createHarness({env: {DATA_DIR: dataDir}});
+    const probe = vi.spyOn(mediaClip, "inspectMediaClip").mockResolvedValue({
+      kind: "video", totalSeconds: 2, hasAudio: true, formatName: "mov,mp4,m4a,3gp,3g2,mj2",
+    });
+    try {
+      const token = await getToken(harness);
+      const headers = {authorization: `Bearer ${token}`, "idempotency-key": "clip-1"};
+      const body = Buffer.from("\x00\x00\x00\x14ftypisom", "latin1");
+      const upload = (mimeType: string) => fetch(`${harness.baseUrl}/v2/attachments`, {
+        method: "POST", headers: {...headers, "content-type": mimeType}, body,
+      });
+      expect((await upload("audio/mp4")).status).toBe(415);
+      const accepted = await upload("video/mp4");
+      expect(accepted.status).toBe(201);
+      const {attachmentId, sha256} = await accepted.json() as {attachmentId: string; sha256: string};
+      const event = await fetch(`${harness.baseUrl}/v2/events`, {
+        method: "POST",
+        headers: {...headers, "content-type": "application/json"},
+        body: JSON.stringify({
+          type: "meeting.transcript", delivery: "wake", text: "Meeting recording",
+          attachments: [{id: attachmentId, sha256}],
+        }),
+      });
+      expect(event.status).toBe(202);
+      const {eventId} = await event.json() as {eventId: string};
+      harness.worker.poke();
+      await waitForEventStatus(harness, eventId, "delivered");
+      const attachments = await harness.gatewayStore.listEventAttachments(eventId);
+      expect(attachments).toMatchObject([
+        {id: attachmentId, mimeType: "video/mp4", sha256, scanStatus: "not_scanned"},
+      ]);
+      const localPath = attachments[0]!.localPath;
+      const transcript = await materializeGatewayInputs(harness, "thread-1");
+      expect(JSON.stringify(transcript[0]?.message)).toContain(localPath);
+      const remote = {
+        DATA_DIR: dataDir,
+        BASH_EXECUTION_MODE: "remote",
+        BASH_SERVER_CWD_TEMPLATE: path.join(dataDir, "agents", "{agentKey}"),
+      };
+      await expect(fs.readFile(resolveContextPath(localPath, {agentKey: "panda"}, remote))).resolves.toEqual(body);
+      expect(() => resolveContextPath(localPath, {agentKey: "another"}, remote)).toThrow("outside this agent");
+    } finally {
+      probe.mockRestore();
       await closeHarness(harness);
       await fs.rm(dataDir, {recursive: true, force: true});
     }

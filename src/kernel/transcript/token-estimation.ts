@@ -1,10 +1,12 @@
 import type {Message, ToolResultMessage} from "@earendil-works/pi-ai";
 
 import {estimateTokensFromString, type TokenCounter} from "../agent/helpers/token-count.js";
+import {readAudioContent} from "../agent/audio-content.js";
 import {readToolArtifact} from "../agent/tool-artifacts.js";
 import type {JsonValue} from "../agent/types.js";
 import {clamp, readPositiveInteger} from "../../lib/numbers.js";
 
+const AUDIO_TOKENS_PER_SECOND = 10;
 const MIN_IMAGE_TOKENS = 85;
 const MAX_IMAGE_TOKENS = 1_600;
 const FALLBACK_IMAGE_TOKENS = 1_200;
@@ -172,6 +174,11 @@ function estimateAssistantMessageTokens(
   }, 0);
 }
 
+function estimateAudioTokens(block: object): number {
+  const audio = readAudioContent(block);
+  return audio ? Math.ceil(audio.durationSeconds * AUDIO_TOKENS_PER_SECOND) : 0;
+}
+
 function estimateUserMessageTokens(
   message: Extract<Message, {role: "user"}>,
   estimateTextTokens: TokenCounter,
@@ -182,7 +189,7 @@ function estimateUserMessageTokens(
 
   return message.content.reduce((total, block) => {
     if (block.type === "text") {
-      return total + estimateTextTokens(block.text);
+      return total + estimateTextTokens(block.text) + estimateAudioTokens(block);
     }
 
     if (block.type === "image") {
@@ -218,7 +225,7 @@ function estimateToolResultTokens(
   let hasInlineImage = false;
   const tokens = message.content.reduce((total, block) => {
     if (block.type === "text") {
-      return total + estimateTextTokens(block.text);
+      return total + estimateTextTokens(block.text) + estimateAudioTokens(block);
     }
 
     if (block.type === "image") {

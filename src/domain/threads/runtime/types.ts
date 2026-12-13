@@ -49,6 +49,7 @@ export interface ThreadRecord extends CreateThreadInput {
 }
 
 export interface ResolvedThreadDefinition {
+  prepareInputMedia?: (record: ThreadMessageRecord, model: string, signal: AbortSignal) => Promise<Message | undefined>;
   agent: Agent<unknown>;
   systemPrompt?: string | ReadonlyArray<string>;
   maxTurns?: number;

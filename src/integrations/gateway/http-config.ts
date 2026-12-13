@@ -36,6 +36,10 @@ export const DEFAULT_GATEWAY_ATTACHMENT_ALLOWED_MIME_TYPES = [
   "audio/m4a",
   "audio/ogg",
   "audio/opus",
+  "audio/wav",
+  "audio/webm",
+  "video/mp4",
+  "video/webm",
 ] as const;
 
 export interface GatewayServerOptions {

@@ -22,6 +22,7 @@ import {DEFAULT_AGENT_INSTRUCTIONS} from "../../prompts/runtime/default-agent.js
 import {SubagentRuntimeContext} from "../../panda/contexts/subagent-runtime-context.js";
 import type {SubagentProfileStore} from "../../domain/subagents/store.js";
 import type {DefaultAgentSessionContext} from "./panda-session-context.js";
+import {prepareInputMedia} from "../../panda/tools/input-media.js";
 import type {BashToolOptions} from "../../panda/tools/bash-tool.js";
 import type {BrowserToolOptions} from "../../panda/tools/browser-tool.js";
 import {resolveRemoteInitialCwd} from "../../domain/execution-environments/runner-config.js";
@@ -256,6 +257,9 @@ export function createThreadDefinition(
     context,
     llmContexts,
     promptCacheKey: resolveSessionPromptCacheKey(threadPromptCacheKey, options.sessionPrompts),
+    prepareInputMedia: tools.some(tool => tool.name === "view_media")
+      ? (record, model, signal) => prepareInputMedia(record, model, signal, context)
+      : undefined,
     model: resolveSessionModel(options.runtimeConfig, storedSubagent),
     thinking: resolveSessionThinking(session, options.runtimeConfig, storedSubagent),
     inferenceProjection: mergeInferenceProjection(

@@ -6,6 +6,7 @@ import {ProviderRuntimeError} from "../../kernel/agent/exceptions.js";
 import type {LlmModelCallObservation} from "../../kernel/agent/runtime.js";
 import type {Tool} from "../../kernel/agent/tool.js";
 import {normalizeToJsonValue, stableStringify, type JsonObject, type JsonValue} from "../../lib/json.js";
+import {redactErrorDataUri} from "../../lib/runtime-error-summary.js";
 
 const BLOB_KEY_PATTERN = /^(?:data|image|imageData|base64|blob|bytes|buffer|payload)$/i;
 const PROMPT_CACHE_KEY_REDACTION_PATTERN = /^\[redacted:prompt-cache-key:sha256:[a-f0-9]{16}\]$/;
@@ -52,8 +53,8 @@ function isPromptCacheKeyField(key: string | undefined): boolean {
   return key?.replace(/[^a-z0-9]/gi, "").toLowerCase().includes("promptcachekey") ?? false;
 }
 
-function redactCredentialShapedText(value: string): string {
-  return value
+function redactErrorText(value: string): string {
+  return redactErrorDataUri(value)
     .replace(/\bBearer\s+(?!\[redacted:credential\])[^\s,;]+/gi, `Bearer ${CREDENTIAL_REDACTION}`)
     .replace(/\b(?:sk|rk|pk|ghp|github_pat|xox[baprs])-[-A-Za-z0-9_]{8,}\b/g, CREDENTIAL_REDACTION)
     .replace(/([?&](?:access_?token|api_?key|auth|credential|secret|token)=)[^&#\s]+/gi, `$1${CREDENTIAL_REDACTION}`)
@@ -377,7 +378,7 @@ function sanitizeErrorMessage(value: string): string {
   // Error normalization also runs on the observation path. Bound regex work
   // before inspecting provider text so a pathological error cannot add latency.
   const bounded = value.length > ERROR_SCAN_MAX_CHARS ? value.slice(0, ERROR_SCAN_MAX_CHARS) : value;
-  const sanitized = redactCredentialShapedText(normalizeErrorWhitespace(cutStructuredErrorPayload(bounded)));
+  const sanitized = redactErrorText(normalizeErrorWhitespace(cutStructuredErrorPayload(bounded)));
   if (!sanitized) {
     return "Model call failed.";
   }
@@ -391,7 +392,7 @@ function sanitizeErrorCategory(value: string): string {
   // Categories participate in a failure-group index. Keep malformed Error
   // names from exceeding PostgreSQL's index-entry limit or leaking secrets.
   const bounded = value.slice(0, ERROR_CATEGORY_MAX_CHARS);
-  return redactCredentialShapedText(normalizeErrorWhitespace(bounded)) || "Error";
+  return redactErrorText(normalizeErrorWhitespace(bounded)) || "Error";
 }
 
 export function sanitizeTraceError(error: unknown): JsonObject {

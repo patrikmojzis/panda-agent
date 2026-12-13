@@ -89,9 +89,16 @@ Content-Type: application/json
 Trust is also event-type policy owned by Panda operators. Public event bodies
 cannot mark themselves trusted.
 Token requests must use `application/x-www-form-urlencoded` or `application/json`.
-Event requests must use `application/json`; the gateway rejects ambiguous public
-bodies before parsing. `/v1/events` is intentionally text-only and rejects an
-`attachments` key; use `/v2/attachments` plus `/v2/events` when files are needed.
+Event requests must use `application/json`. The gateway rejects ambiguous public
+bodies before parsing. The separate Panda Chat Widget currently sends text to
+`/v1/events`, which rejects an `attachments` key. To send a file, upload its raw
+bytes to `/v2/attachments`, then include the returned attachment ID alongside
+nonempty event text in `/v2/events`. A reverse proxy must allow both v2 routes.
+
+Gateway delivers file paths and metadata to the session. The guard sees event
+text and attachment metadata only. Uploading a file does not automatically send
+its contents to the model. The agent can call `view_media` on the delivered path
+to inspect a bounded audio or video clip.
 
 ### Gateway device tokens and command mailbox
 
@@ -396,7 +403,17 @@ Attachment defaults:
 - `GATEWAY_ATTACHMENT_UPLOAD_TTL_MS=3600000`
 - `GATEWAY_ATTACHMENT_RETENTION_MS=604800000`
 - `GATEWAY_ATTACHMENT_QUARANTINE_TTL_MS=86400000`
-- `GATEWAY_ATTACHMENT_ALLOWED_MIME_TYPES` defaults to plain text, JSON, PDF, common images, and common audio MIME types.
+- `GATEWAY_ATTACHMENT_ALLOWED_MIME_TYPES` defaults to plain text, JSON, PDF,
+  common images, MP3, M4A, audio MP4, Ogg, Opus, WAV, audio WebM, and MP4 or
+  WebM video. An explicit allowlist replaces these defaults.
+
+After a bounded upload, Gateway checks the container and actual audio and video
+tracks before accepting a clip. Use `audio/m4a` or `audio/mp4` for a voice note
+and `video/mp4` for a recording with a video track, even when it also contains
+audio. WebM uses `audio/webm` or `video/webm` on the same basis. Invalid or
+mislabeled clips return HTTP 415. The app image includes FFmpeg and ffprobe.
+Host deployments need these tools with the `fd` protocol available on `PATH`.
+The shared media reader caps clips at 32 MiB even if the upload limit is raised.
 
 Uploads reserve a durable receiving slot before reading bytes. The default global cap is
 `GATEWAY_MAX_CONCURRENT_ATTACHMENT_UPLOADS=8`; each request has a finite
